@@ -1,0 +1,114 @@
+{
+  "pageProps": {
+    "resultListings": [
+      {
+        "id": "6091787",
+        "slug": "1-br-condo-at-the-astra-condominium-chiang-mai-in-chang-khlan-id-2947158",
+        "title": "1-BR Condo at The Astra Condominium Chiang Mai in Chang Khlan (ID 2947158)",
+        "propertyType": "CONDO",
+        "postType": "FOR_RENT",
+        "price": {
+          "forRent": {
+            "monthly": {
+              "type": "AMOUNT",
+              "price": 18000
+            },
+            "daily": {
+              "type": "NO_DAILY_RENTAL",
+              "price": 0
+            }
+          },
+          "forSale": {
+            "type": null,
+            "price": null
+          }
+        },
+        "location": {
+          "lat": 18.77784589112426,
+          "lng": 98.99937709495589
+        },
+        "address": "",
+        "coverPicture": "/pictures/202605/20260528/bFJoqdQDnQERbSmEfRa6.jpg",
+        "updatedAt": "2026-12-02T19:53:20.381Z",
+        "refreshedAt": "2026-12-02T18:31:16.930Z",
+        "project": {
+          "id": "2496",
+          "name": "The Astra Chiang Mai",
+          "nameEnglish": "The Astra Chiang Mai",
+          "address": "Muang Chiang Mai Chiang Mai"
+        },
+        "contactInformation": [
+          {
+            "name": "Test Owner",
+            "phone": [
+              "0812345678"
+            ],
+            "lineId": "test-line-id",
+            "isAgency": false,
+            "companyName": null,
+            "companyNumber": null,
+            "profilePicture": "/pictures/test-profile.jpg"
+          }
+        ],
+        "userId": "999999"
+      },
+      {
+        "id": "5571864",
+        "slug": "1-br-condo-at-the-prio-signature-condo-chiangmai-close-to-central-chiangmai-airport-id-1510049--a6360938",
+        "title": "1-BR Condo The Prio Signature Condo Chiangmai, Floor 13 (ID 1510049)",
+        "propertyType": "CONDO",
+        "postType": "FOR_RENT",
+        "price": {
+          "forRent": {
+            "monthly": {
+              "type": "AMOUNT",
+              "price": 19000
+            },
+            "daily": {
+              "type": "NO_DAILY_RENTAL",
+              "price": 0
+            }
+          },
+          "forSale": {
+            "type": null,
+            "price": null
+          }
+        },
+        "location": {
+          "lat": 18.76857915190566,
+          "lng": 98.97802593340907
+        },
+        "address": "",
+        "coverPicture": "/pictures/202511/20251113/gVg7AAjYnM6FxgMgeCDe.jpg",
+        "updatedAt": "2026-12-02T19:53:30.605Z",
+        "refreshedAt": "2026-12-02T18:31:16.930Z",
+        "project": {
+          "id": "2883",
+          "name": "The Prio Signature Condo Chiangmai",
+          "nameEnglish": "The Prio Signature Condo Chiangmai",
+          "address": "Muang Chiang Mai Chiang Mai"
+        },
+        "contactInformation": [
+          {
+            "name": "Test Owner",
+            "phone": [
+              "0812345678"
+            ],
+            "lineId": "test-line-id",
+            "isAgency": false,
+            "companyName": null,
+            "companyNumber": null,
+            "profilePicture": "/pictures/test-profile.jpg"
+          }
+        ],
+        "userId": "999999"
+      }
+    ],
+    "pagination": {
+      "page": 2,
+      "perPage": 60,
+      "totalCount": 676,
+      "totalPages": 12
+    }
+  }
+}

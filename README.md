@@ -136,6 +136,8 @@ values are stored as plain config, so `vercel env pull .env.local` fills a fresh
 
 Each scraped site is a `Source` (`scripts/scrape/sources/types.ts`) registered in
 `scripts/scrape/sources/index.ts`. renthub runs three Chiang Mai searches (`daily`, `monthly` and
-`short` for short contracts); `pnpm scrape --source <name>` and `--search <key>` narrow a run.
+`short` for short contracts), propertyhub three (`ph-condo`, `ph-home`, `ph-business`);
+`pnpm scrape --source <name>` and `--search <key>` narrow a run. The same rental found on both
+sites gets one `group_id` (`scripts/scrape/dedupe.ts`, after every non-dry run).
 A listing found by several searches is stored once, and `source_searches` holds the searches it
 is currently in.

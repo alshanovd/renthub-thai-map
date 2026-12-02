@@ -1,0 +1,311 @@
+{
+  "pageProps": {
+    "listing": {
+      "id": 6073433,
+      "slug": "2-br-condo-at-escent-ville-chiangmai-in-fa-ham-id-2926543",
+      "title": "Ground-Floor 2-BR Condo At Escent Ville Chiangmai In Fa Ham (ID 2926543)",
+      "propertyType": "CONDO",
+      "postType": "FOR_RENT",
+      "displayStatus": "ONLINE",
+      "location": {
+        "lat": 18.810621,
+        "lng": 99.018174
+      },
+      "address": "",
+      "detail": "<p> Fully furnished 2 bedrooms, 2 bathrooms condo for rent with a floorsize of 81 squaremeters, located on the 1st floor, at Escent Ville Chiangmai building, in th</p><p>Call 081-234-5678, LINE: test-line-id, mail owner@example.com</p>",
+      "languages": {
+        "en": "2-br-condo-at-escent-ville-chiangmai-in-fa-ham-id-2926543",
+        "th": "คอนโด-2-ห้องนอน-ที่-เอสเซ็นท์-วิลล์-เชียงใหม่-ใน-ฟ้าฮ่าม-id-2926543"
+      },
+      "project": {
+        "id": "2929",
+        "name": "Escent Ville Chiangmai",
+        "nameEnglish": "Escent Ville Chiangmai",
+        "address": "Muang Chiang Mai Chiang Mai",
+        "provinceCode": 50,
+        "location": {
+          "lat": 18.810225624108337,
+          "lng": 99.01775019744616
+        }
+      },
+      "nearbyZones": {
+        "AREA": [
+          {
+            "id": "4275",
+            "name": "Macro Chiang Mai",
+            "zoneType": "AREA",
+            "zoneInformation": {
+              "districtCode": 5001,
+              "provinceCode": 50
+            },
+            "distance": 3059
+          },
+          {
+            "id": "7378",
+            "name": "Bikky Arcade Chiang Mai",
+            "zoneType": "AREA",
+            "zoneInformation": {
+              "districtCode": 5001,
+              "provinceCode": 50
+            },
+            "distance": 1176
+          }
+        ],
+        "HOSPITAL": [
+          {
+            "id": "4246",
+            "name": " Dr. Manumanmontri Hospital",
+            "zoneType": "HOSPITAL",
+            "zoneInformation": {
+              "districtCode": 5001,
+              "provinceCode": 50,
+              "zoneTags": []
+            },
+            "distance": 2164
+          },
+          {
+            "id": "5498",
+            "name": "Bangkok Hospital Chiang Mai",
+            "zoneType": "HOSPITAL",
+            "zoneInformation": {
+              "districtCode": 5001,
+              "provinceCode": 50
+            },
+            "distance": 2550
+          }
+        ],
+        "SCHOOL": [
+          {
+            "id": "4260",
+            "name": "The Prince Royal College",
+            "zoneType": "SCHOOL",
+            "zoneInformation": {
+              "districtCode": 5001,
+              "provinceCode": 50
+            },
+            "distance": 2033
+          },
+          {
+            "id": "4265",
+            "name": "Payap University (Kaeo Nawarat Campus)",
+            "zoneType": "SCHOOL",
+            "zoneInformation": {
+              "districtCode": 5001,
+              "provinceCode": 50
+            },
+            "distance": 1381
+          }
+        ],
+        "SHOPPING": [
+          {
+            "id": "6722",
+            "name": "Kom Market Chiangmai",
+            "zoneType": "SHOPPING",
+            "zoneInformation": {
+              "districtCode": 5001,
+              "provinceCode": 50
+            },
+            "distance": 4872
+          },
+          {
+            "id": "7661",
+            "name": "Ruamchok Market",
+            "zoneType": "SHOPPING",
+            "zoneInformation": {
+              "districtCode": 5001,
+              "provinceCode": 50
+            },
+            "distance": 1811
+          }
+        ],
+        "DISTRICT": [
+          {
+            "id": "5233",
+            "name": "San Sai Chiang Mai",
+            "zoneType": "DISTRICT",
+            "zoneInformation": {
+              "districtCode": 5014,
+              "provinceCode": 50
+            },
+            "distance": null
+          },
+          {
+            "id": "5455",
+            "name": "Muang Chiang Mai Chiang Mai",
+            "zoneType": "DISTRICT",
+            "zoneInformation": {
+              "districtCode": 5001,
+              "provinceCode": 50
+            },
+            "distance": null
+          }
+        ],
+        "SUBDISTRICT": [
+          {
+            "id": "9216",
+            "name": "Fa Ham",
+            "zoneType": "SUBDISTRICT",
+            "zoneInformation": {},
+            "distance": null
+          }
+        ]
+      },
+      "roomInformation": {
+        "building": null,
+        "roomHomeAddress": null,
+        "roomNumber": null,
+        "numberOfBed": 2,
+        "numberOfBath": 2,
+        "roomArea": 81,
+        "onFloor": "1",
+        "roomType": "TWO_BED_ROOM",
+        "direction": null
+      },
+      "landAndHouseInformation": {
+        "numberOfBed": null,
+        "numberOfBath": null,
+        "numberOfFloor": null,
+        "landSize": null,
+        "usableArea": null,
+        "roomAmount": null,
+        "avgRoomArea": null,
+        "width": null,
+        "depth": null,
+        "furnished": null,
+        "tenure": null,
+        "carParkingAmount": null,
+        "projectId": null,
+        "businessName": null,
+        "roomType": null,
+        "sizeType": null,
+        "rai": null,
+        "ngan": null,
+        "squareWa": null,
+        "squareWaInTotal": null,
+        "projectName": null
+      },
+      "amenities": {
+        "hasAir": null,
+        "hasDigitalDoorLock": false,
+        "hasFurniture": false,
+        "hasHotTub": false,
+        "hasInternet": false,
+        "hasKitchenHood": false,
+        "hasKitchenStove": false,
+        "hasPhone": false,
+        "hasRefrigerator": false,
+        "hasTV": false,
+        "hasWasher": false,
+        "hasWaterHeater": false,
+        "hasMicrowave": false,
+        "hasLift": false,
+        "hasParking": null,
+        "hasMotorcycleParking": null,
+        "hasSecurity": null,
+        "hasCctv": null,
+        "hasPool": null,
+        "hasFitness": null,
+        "hasSauna": null,
+        "hasSteam": null,
+        "hasShuttle": null,
+        "hasEvCharger": false,
+        "hasPark": null,
+        "hasPlayground": null,
+        "hasStadium": null,
+        "hasLibrary": null,
+        "hasMeeting": null,
+        "hasShop": null,
+        "hasRestaurant": null,
+        "hasLaundry": null
+      },
+      "price": {
+        "forRent": {
+          "monthly": {
+            "type": "AMOUNT",
+            "price": 25000,
+            "date": null
+          },
+          "monthly1": null,
+          "monthly3": null,
+          "monthly6": null,
+          "daily": {
+            "type": "NO_DAILY_RENTAL",
+            "price": 0
+          },
+          "advancePayment": {
+            "type": "CALL",
+            "amount": null,
+            "month": null
+          },
+          "deposit": {
+            "type": "CALL",
+            "amount": null,
+            "month": null
+          }
+        },
+        "forSale": {
+          "type": null,
+          "price": null,
+          "discountedPrice": null,
+          "existingRentalContract": null
+        },
+        "forSaleDownPayment": {
+          "type": null,
+          "paid": null,
+          "profit": null,
+          "detailOfContract": null
+        },
+        "forSaleDeposit": {
+          "type": null,
+          "paid": null,
+          "profit": null
+        }
+      },
+      "images": [
+        {
+          "id": null,
+          "fileId": null,
+          "thumbnailUrl": "/pictures/202605/20260521/6zxxXJ7RAi5bARcnYZGU/eb260bec.jpg",
+          "pictureUrl": "/pictures/202605/20260521/6zxxXJ7RAi5bARcnYZGU/be7210af.jpg"
+        },
+        {
+          "id": null,
+          "fileId": null,
+          "thumbnailUrl": "/pictures/202605/20260521/CJxYX341on9u81s9xDEj/eb260bec.jpg",
+          "pictureUrl": "/pictures/202605/20260521/CJxYX341on9u81s9xDEj/be7210af.jpg"
+        },
+        {
+          "id": null,
+          "fileId": null,
+          "thumbnailUrl": "/pictures/202605/20260521/dF3GKPiWTVtjea5oFgzx/eb260bec.jpg",
+          "pictureUrl": "/pictures/202605/20260521/dF3GKPiWTVtjea5oFgzx/be7210af.jpg"
+        }
+      ],
+      "coverPicture": "/pictures/202605/20260521/6zxxXJ7RAi5bARcnYZGU.jpg",
+      "totalView": 0,
+      "updatedAt": "2026-12-02T18:57:22.189Z",
+      "refreshedAt": "2026-12-02T18:57:22.189Z",
+      "sponsorPackage": "FREE",
+      "contactInformation": [
+        {
+          "name": "Test Owner",
+          "phone": [
+            "081-234-5678",
+            "0812345678"
+          ],
+          "lineId": "test-line-id",
+          "whatsapp": "+66 81 234 5678",
+          "email": "owner@example.com",
+          "hideEmail": false,
+          "isAgency": true,
+          "companyName": "Example Realty",
+          "companyNumber": "0000000000000",
+          "isNpaUser": false
+        }
+      ],
+      "userId": "999999",
+      "userSlug": "test-owner-slug",
+      "profilePicture": "/pictures/test-profile.jpg"
+    }
+  }
+}

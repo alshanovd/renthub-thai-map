@@ -1,11 +1,12 @@
 /**
- * Registered sources. Plan 18 adds propertyhub here (one line). Search keys are unique across
- * every source, so `--search <key>` needs no source prefix.
+ * Registered sources. Search keys are unique across every source, so `--search <key>` needs no
+ * source prefix.
  */
+import { propertyhubSource } from "./propertyhub";
 import { renthubSource } from "./renthub";
 import type { SearchDef, SourceDefinition } from "./types";
 
-export const SOURCES: readonly SourceDefinition[] = [renthubSource];
+export const SOURCES: readonly SourceDefinition[] = [renthubSource, propertyhubSource];
 
 export function findSource(name: string): SourceDefinition | undefined {
   return SOURCES.find((source) => source.name === name);
