@@ -2,7 +2,14 @@ import { and, eq, max, or, sql } from "drizzle-orm";
 
 import { type Db, schema } from "@/lib/db/client";
 
-import type { ListingSource, ListingSummary } from "./types";
+import type {
+  ListingAlternate,
+  ListingContacts,
+  ListingSource,
+  ListingSummary,
+  PropertyType,
+  ShortTerms,
+} from "./types";
 
 /** Cache tag of the data API's cached queries; `/api/revalidate` invalidates it after a scrape. */
 export const LISTINGS_TAG = "listings";
@@ -13,6 +20,7 @@ const { listings, scrapeRuns } = schema;
 export const summaryColumns = {
   id: listings.id,
   source: listings.source,
+  propertyType: listings.propertyType,
   slug: listings.slug,
   name: listings.name,
   district: listings.district,
@@ -25,16 +33,39 @@ export const summaryColumns = {
   monthlyType: listings.monthlyType,
   monthlyMin: listings.monthlyMin,
   monthlyMax: listings.monthlyMax,
+  shortType: listings.shortType,
+  shortMin: listings.shortMin,
+  shortMax: listings.shortMax,
+  shortTerms: listings.shortTerms,
   coverPicture: listings.coverPicture,
   pictures: sql<string[]>`jsonb_path_query_array(${listings.pictures}, '$[*].path')`,
   roomCount: sql<number>`jsonb_array_length(${listings.rooms})::int`,
   renthubRefreshedAt: listings.renthubRefreshedAt,
   deletedAt: listings.deletedAt,
+  groupId: listings.groupId,
+  contacts: listings.contacts,
+  /**
+   * The other active members of the listing's duplicate group, by id. Written as plain SQL:
+   * drizzle leaves the select list's columns unqualified, which a correlated subquery over the
+   * same table can't tell apart.
+   */
+  alternates: sql<ListingAlternate[] | null>`(
+    select jsonb_agg(
+      jsonb_build_object('id', member.id, 'source', member.source, 'slug', member.slug, 'contacts', member.contacts)
+      order by member.id collate "C"
+    )
+    from listings as member
+    where listings.group_id is not null
+      and member.group_id = listings.group_id
+      and member.id <> listings.id
+      and member.deleted_at is null
+  )`,
 };
 
 export type SummaryRow = {
   id: string;
   source: ListingSource;
+  propertyType: PropertyType | null;
   slug: string;
   name: string;
   district: string | null;
@@ -47,11 +78,18 @@ export type SummaryRow = {
   monthlyType: string;
   monthlyMin: number | null;
   monthlyMax: number | null;
+  shortType: string;
+  shortMin: number | null;
+  shortMax: number | null;
+  shortTerms: ShortTerms | null;
   coverPicture: string | null;
   pictures: string[] | null;
   roomCount: number | string | null;
   renthubRefreshedAt: Date | string | null;
   deletedAt: Date | string | null;
+  groupId: string | null;
+  contacts: ListingContacts | null;
+  alternates: ListingAlternate[] | null;
 };
 
 export function toIso(value: Date | string | null | undefined): string | null {
@@ -74,6 +112,7 @@ export function toListingSummary(row: SummaryRow): ListingSummary {
   return {
     id: row.id,
     source: row.source,
+    propertyType: row.propertyType,
     slug: row.slug,
     name: row.name,
     district: row.district,
@@ -82,11 +121,18 @@ export function toListingSummary(row: SummaryRow): ListingSummary {
     lng: hasLocation ? lng : null,
     daily: { type: row.dailyType, min: row.dailyMin, max: row.dailyMax },
     monthly: { type: row.monthlyType, min: row.monthlyMin, max: row.monthlyMax },
+    short: { type: row.shortType, min: row.shortMin, max: row.shortMax },
+    shortTerms: row.shortTerms ?? {},
     cover: row.coverPicture ?? pictures[0] ?? null,
     pictures,
     roomCount: Number(row.roomCount ?? 0),
     refreshedAt: toIso(row.renthubRefreshedAt),
     deleted: row.deletedAt !== null,
+    groupId: row.groupId,
+    alternates: Array.isArray(row.alternates)
+      ? row.alternates.map((alt) => ({ ...alt, contacts: alt.contacts ?? {} }))
+      : [],
+    contacts: row.contacts ?? {},
   };
 }
 

@@ -1,4 +1,4 @@
-import type { PriceMode, PriceRange } from "./types";
+import type { PriceMode, PriceRange, ShortTerms } from "./types";
 
 const THB = "฿";
 const DASH = "—";
@@ -24,12 +24,12 @@ export function compactNumber(value: number): string {
 }
 
 function number(value: number, mode: PriceMode): string {
-  return mode === "month" ? compactNumber(value) : intFormat.format(value);
+  return mode === "day" ? intFormat.format(value) : compactNumber(value);
 }
 
 /**
  * Short price for pins and tight spots.
- * Day: `฿500`, `฿500–700`. Month (compact): `฿7.5k`, `฿7.5k–9k`. `Call` for call-for-price,
+ * Day: `฿500`, `฿500–700`. Month and short (compact): `฿7.5k`, `฿7.5k–9k`. `Call` for call-for-price,
  * `—` for anything else (no rental of that kind, unknown type, missing amount).
  */
 export function formatPrice(range: PriceRange, mode: PriceMode): string {
@@ -60,14 +60,15 @@ export function formatPinPrice(
 }
 
 /**
- * Full price for cards: `฿500 / day`, `฿500–700 / day`, `฿7,500 / mo`,
- * `Call for price`, `No daily rental` / `No monthly rental`, or `—`.
+ * Full price for cards: `฿500 / day`, `฿500–700 / day`, `฿7,500 / mo` (month and short),
+ * `Call for price`, `No daily rental` / `No monthly rental` / `No short contract`, or `—`.
  */
 export function formatPriceFull(range: PriceRange, mode: PriceMode): string {
-  const unit = mode === "month" ? "mo" : "day";
+  const unit = mode === "day" ? "day" : "mo";
   if (range.type === "CALL") return "Call for price";
   if (range.type === "NO_DAILY_RENTAL") return "No daily rental";
   if (range.type === "NO_MONTHLY_RENTAL") return "No monthly rental";
+  if (range.type === "NONE") return mode === "short" ? "No short contract" : DASH;
   const value = amount(range);
   if (!value) return DASH;
   const text =
@@ -75,6 +76,26 @@ export function formatPriceFull(range: PriceRange, mode: PriceMode): string {
       ? intFormat.format(value.min)
       : `${intFormat.format(value.min)}${EN_DASH}${intFormat.format(value.max)}`;
   return `${THB}${text} / ${unit}`;
+}
+
+const SHORT_TERMS = [
+  ["oneMonth", "1 mo"],
+  ["threeMonth", "3 mo"],
+  ["sixMonth", "6 mo"],
+] as const satisfies [keyof ShortTerms, string][];
+
+/**
+ * The short contracts on offer, by per-month minimum: `1 mo ฿4,500 · 3 mo ฿4,000 · 6 mo ฿3,650`.
+ * Terms without an amount are left out; `""` when none has one.
+ */
+export function formatShortTerms(terms: ShortTerms): string {
+  const parts: string[] = [];
+  for (const [key, label] of SHORT_TERMS) {
+    const range = terms[key];
+    const value = range ? amount(range) : null;
+    if (value) parts.push(`${label} ${THB}${intFormat.format(value.min)}`);
+  }
+  return parts.join(" · ");
 }
 
 const relativeFormat = new Intl.RelativeTimeFormat("en", { numeric: "auto" });

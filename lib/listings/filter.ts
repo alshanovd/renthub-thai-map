@@ -1,5 +1,14 @@
 import type { Bounds } from "@/lib/store";
 
+import {
+  allSources,
+  allTypes,
+  LISTING_SOURCES,
+  type ListingSource,
+  TYPE_KEYS,
+  type TypeKey,
+  typeKeyOf,
+} from "./facets";
 import type { ListingSummary, Pin, PriceMode, PriceRange } from "./types";
 
 export type SortOrder = "price-asc" | "price-desc" | "updated";
@@ -12,13 +21,31 @@ export type Search = {
   /** Also include call-for-price listings of the active mode. */
   call: boolean;
   sort: SortOrder;
+  /** Property types to show (canonical order, never empty; all of them = no filter). */
+  types: readonly TypeKey[];
+  /** Sources to show (canonical order, never empty; both = no filter). */
+  sources: readonly ListingSource[];
 };
 
-export const DEFAULT_SEARCH: Search = { mode: "day", max: 800, call: false, sort: "price-asc" };
+export const DEFAULT_SEARCH: Search = {
+  mode: "day",
+  max: 800,
+  call: false,
+  sort: "price-asc",
+  types: TYPE_KEYS,
+  sources: LISTING_SOURCES,
+};
+
+/** The fields that decide which listings match (sort only orders them). */
+export type SearchFilter = Pick<Search, "mode" | "max" | "call" | "types" | "sources">;
+
+type PricedListing = Pick<ListingSummary, "daily" | "monthly" | "short">;
 
 /** The active mode's price range of a listing. */
-export function modePrice(listing: ListingSummary, mode: PriceMode): PriceRange {
-  return mode === "month" ? listing.monthly : listing.daily;
+export function modePrice(listing: PricedListing, mode: PriceMode): PriceRange {
+  if (mode === "month") return listing.monthly;
+  if (mode === "short") return listing.short;
+  return listing.daily;
 }
 
 /** Minimum price of an `AMOUNT` range (falls back to max), otherwise null. */
@@ -27,15 +54,63 @@ function minAmount(range: PriceRange): number | null {
   return range.min ?? range.max ?? null;
 }
 
-/** True when the listing passes the search's price filter (sort is irrelevant). */
-export function matchesSearch(
-  listing: ListingSummary,
-  search: Pick<Search, "mode" | "max" | "call">,
-): boolean {
+/** True when the listing's price passes the search's price filter. */
+function matchesPrice(listing: PricedListing, search: Pick<Search, "mode" | "max" | "call">) {
   const range = modePrice(listing, search.mode);
   if (range.type === "CALL") return search.call;
   const min = minAmount(range);
   return min !== null && min <= search.max;
+}
+
+/**
+ * True when the listing itself passes the search's filters: the active mode's price, the
+ * property type (a null type counts as apartment) and the source. Sort is irrelevant. Mirrors
+ * `searchFilterSql`.
+ */
+export function matchesSearch(
+  listing: Pick<ListingSummary, "daily" | "monthly" | "short" | "propertyType" | "source">,
+  search: SearchFilter,
+): boolean {
+  if (!matchesPrice(listing, search)) return false;
+  if (!allTypes(search.types)) {
+    const key = typeKeyOf(listing.propertyType);
+    if (key === null || !search.types.includes(key)) return false;
+  }
+  return allSources(search.sources) || search.sources.includes(listing.source);
+}
+
+/** Key of a listing's duplicate group (its own id when standalone). */
+export const groupKey = (listing: Pick<ListingSummary, "id" | "groupId">): string =>
+  listing.groupId ?? listing.id;
+
+const isCanonical = (listing: Pick<ListingSummary, "id" | "groupId">) =>
+  listing.groupId === listing.id;
+
+function byId(a: Pick<ListingSummary, "id">, b: Pick<ListingSummary, "id">): number {
+  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+}
+
+/**
+ * One listing per duplicate group, keeping the input order of the kept ones: the canonical
+ * member when present, otherwise the member with the smallest id (byte order). Applied to the
+ * listings that match a search, it mirrors `representativeSql`.
+ */
+export function oneListingPerGroup<T extends Pick<ListingSummary, "id" | "groupId">>(
+  listings: readonly T[],
+): T[] {
+  const best = new Map<string, T>();
+  for (const listing of listings) {
+    const key = groupKey(listing);
+    const current = best.get(key);
+    if (
+      !current ||
+      (isCanonical(listing) && !isCanonical(current)) ||
+      (!isCanonical(current) && byId(listing, current) < 0)
+    ) {
+      best.set(key, listing);
+    }
+  }
+  return listings.filter((listing) => best.get(groupKey(listing)) === listing);
 }
 
 /** `refreshedAt` as epoch ms; missing dates sort as oldest. */
@@ -43,17 +118,14 @@ function refreshedTime(listing: ListingSummary): number {
   return listing.refreshedAt === null ? Number.NEGATIVE_INFINITY : Date.parse(listing.refreshedAt);
 }
 
-function byId(a: ListingSummary, b: ListingSummary): number {
-  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
-}
-
 /**
- * Filters by the active mode's price and sorts.
+ * Filters by the search (price, types, sources), keeps one listing per duplicate group among the
+ * matching ones (`oneListingPerGroup`) and sorts.
  * Price sorts put call-for-price listings last (in both directions); ties break by id.
  * `updated` sorts by `refreshedAt`, newest first, nulls last.
  */
 export function applySearch(listings: readonly ListingSummary[], search: Search): ListingSummary[] {
-  const result = listings.filter((listing) => matchesSearch(listing, search));
+  const result = oneListingPerGroup(listings.filter((listing) => matchesSearch(listing, search)));
   const price = (listing: ListingSummary) => minAmount(modePrice(listing, search.mode));
 
   if (search.sort === "updated") {

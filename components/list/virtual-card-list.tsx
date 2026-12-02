@@ -15,7 +15,7 @@ const PAD = 8;
 const ROW_GAP = 8;
 const COLUMN_GAP = 4;
 /** A card's height minus its photo: padding, gap and the text lines (see `ListingCard`). */
-const CARD_CHROME = 137;
+const CARD_CHROME = 157;
 /** Height of the "Loading more…" row. */
 const FOOTER_HEIGHT = 48;
 
@@ -31,7 +31,7 @@ type VirtualCardListProps = {
   markNoLocation: boolean;
   mode: PriceMode;
   favoriteSet: ReadonlySet<string>;
-  onToggleFavorite?: (id: string) => void;
+  onToggleFavorite?: (id: string, memberIds: readonly string[]) => void;
   /** Loading text when there's nothing to show yet; null when loaded. */
   loading: string | null;
   empty: string;

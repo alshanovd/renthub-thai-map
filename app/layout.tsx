@@ -16,9 +16,9 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
-const TITLE = "Renthub Map — Chiang Mai stays under ฿800/day";
+const TITLE = "Renthub Map — Chiang Mai rentals on one map";
 const DESCRIPTION =
-  "Every Chiang Mai daily and monthly rental from renthub.in.th on one map, with photos, prices, filters and favorites.";
+  "Every Chiang Mai daily, monthly and short-contract rental — apartments, hotels, condos and houses — from renthub.in.th and propertyhub.in.th on one map, with photos, prices, contacts, filters and favorites.";
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://renthub-thai-map.vercel.app"),

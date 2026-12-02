@@ -6,6 +6,8 @@ import {
   hasLocation,
   inBounds,
   matchesSearch,
+  oneListingPerGroup,
+  pinFromCard,
   type Search,
 } from "./filter";
 import type { ListingSummary, PriceRange } from "./types";
@@ -17,11 +19,13 @@ const amount = (min: number | null, max: number | null = min): PriceRange => ({
 });
 const call: PriceRange = { type: "CALL", min: null, max: null };
 const none: PriceRange = { type: "NO_DAILY_RENTAL", min: null, max: null };
+const noShort: PriceRange = { type: "NONE", min: null, max: null };
 
 function listing(id: string, overrides: Partial<ListingSummary> = {}): ListingSummary {
   return {
     id,
     source: "renthub",
+    propertyType: "APARTMENT",
     slug: `slug-${id}`,
     name: `Listing ${id}`,
     district: null,
@@ -30,11 +34,16 @@ function listing(id: string, overrides: Partial<ListingSummary> = {}): ListingSu
     lng: 98.98,
     daily: none,
     monthly: { type: "NO_MONTHLY_RENTAL", min: null, max: null },
+    short: noShort,
+    shortTerms: {},
     cover: null,
     pictures: [],
     roomCount: 1,
     refreshedAt: null,
     deleted: false,
+    groupId: null,
+    alternates: [],
+    contacts: {},
     ...overrides,
   };
 }
@@ -73,13 +82,25 @@ describe("applySearch", () => {
   });
 
   it("filters month mode by the monthly price", () => {
-    const search: Search = { mode: "month", max: 15_000, call: false, sort: "price-asc" };
+    const search: Search = {
+      ...DEFAULT_SEARCH,
+      mode: "month",
+      max: 15_000,
+      call: false,
+      sort: "price-asc",
+    };
     expect(ids(applySearch(listings, search))).toEqual(["e", "a", "c"]);
     expect(ids(applySearch(listings, { ...search, call: true }))).toEqual(["e", "a", "c", "b"]);
   });
 
   it("month mode ignores daily CALL and only adds monthly CALL when the switch is on", () => {
-    const search: Search = { mode: "month", max: 16_000, call: false, sort: "price-desc" };
+    const search: Search = {
+      ...DEFAULT_SEARCH,
+      mode: "month",
+      max: 16_000,
+      call: false,
+      sort: "price-desc",
+    };
     // d is daily CALL but monthly ฿16,000: matched by its monthly price only.
     expect(ids(applySearch(listings, search))).toEqual(["d", "c", "a", "e"]);
     expect(ids(applySearch(listings, { ...search, call: true }))).toEqual([
@@ -99,7 +120,13 @@ describe("applySearch", () => {
   });
 
   it("matchesSearch agrees with applySearch", () => {
-    const search: Search = { mode: "month", max: 9000, call: true, sort: "updated" };
+    const search: Search = {
+      ...DEFAULT_SEARCH,
+      mode: "month",
+      max: 9000,
+      call: true,
+      sort: "updated",
+    };
     const expected = ids(applySearch(listings, search)).toSorted();
     expect(ids(listings.filter((item) => matchesSearch(item, search)))).toEqual(expected);
   });
@@ -126,6 +153,112 @@ describe("applySearch", () => {
     const input = [listing("b", { daily: amount(200) }), listing("a", { daily: amount(100) })];
     applySearch(input, DEFAULT_SEARCH);
     expect(ids(input)).toEqual(["b", "a"]);
+  });
+});
+
+describe("short mode", () => {
+  const list = [
+    listing("s1", { short: amount(4000, 4500), monthly: amount(5000) }),
+    listing("s2", { short: amount(null, 9000) }),
+    listing("s3", { short: call }),
+    listing("s4", { monthly: amount(3000) }), // no short contract
+  ];
+  const short: Search = { ...DEFAULT_SEARCH, mode: "short", max: 15_000 };
+
+  it("filters and sorts by the short-contract price; NONE never matches", () => {
+    expect(ids(applySearch(list, short))).toEqual(["s1", "s2"]);
+    expect(ids(applySearch(list, { ...short, call: true }))).toEqual(["s1", "s2", "s3"]);
+    expect(ids(applySearch(list, { ...short, max: 5000 }))).toEqual(["s1"]);
+    expect(ids(applySearch(list, { ...short, max: Number.POSITIVE_INFINITY }))).toEqual([
+      "s1",
+      "s2",
+    ]);
+  });
+
+  it("prices pins by the short contract", () => {
+    expect(pinFromCard(list[0], "short")).toMatchObject({ price: 4000, kind: "amount" });
+    expect(pinFromCard(list[2], "short")).toMatchObject({ price: null, kind: "call" });
+    expect(pinFromCard(list[3], "short")).toMatchObject({ price: null, kind: "amount" });
+  });
+});
+
+describe("type and source filters", () => {
+  const list = [
+    listing("apt", { daily: amount(500) }),
+    listing("old", { daily: amount(500), propertyType: null }), // before the backfill
+    listing("hotel", { daily: amount(500), propertyType: "HOTEL" }),
+    listing("ph-1", { daily: amount(500), source: "propertyhub", propertyType: "CONDO" }),
+    listing("ph-2", { daily: amount(500), source: "propertyhub", propertyType: "HOME" }),
+  ];
+
+  it("shows everything when all types and sources are selected", () => {
+    expect(ids(applySearch(list, DEFAULT_SEARCH))).toEqual(["apt", "hotel", "old", "ph-1", "ph-2"]);
+  });
+
+  it("treats a null property type as an apartment", () => {
+    expect(ids(applySearch(list, { ...DEFAULT_SEARCH, types: ["apartment"] }))).toEqual([
+      "apt",
+      "old",
+    ]);
+    expect(ids(applySearch(list, { ...DEFAULT_SEARCH, types: ["hotel"] }))).toEqual(["hotel"]);
+  });
+
+  it("maps house to HOME and filters by source", () => {
+    expect(ids(applySearch(list, { ...DEFAULT_SEARCH, types: ["condo", "house"] }))).toEqual([
+      "ph-1",
+      "ph-2",
+    ]);
+    expect(ids(applySearch(list, { ...DEFAULT_SEARCH, sources: ["renthub"] }))).toEqual([
+      "apt",
+      "hotel",
+      "old",
+    ]);
+    expect(
+      ids(applySearch(list, { ...DEFAULT_SEARCH, types: ["house"], sources: ["renthub"] })),
+    ).toEqual([]);
+  });
+
+  it("matchesSearch checks type and source too", () => {
+    expect(matchesSearch(list[3], { ...DEFAULT_SEARCH, sources: ["propertyhub"] })).toBe(true);
+    expect(matchesSearch(list[3], { ...DEFAULT_SEARCH, sources: ["renthub"] })).toBe(false);
+    expect(matchesSearch(list[1], { ...DEFAULT_SEARCH, types: ["apartment"] })).toBe(true);
+    expect(matchesSearch(list[1], { ...DEFAULT_SEARCH, types: ["condo"] })).toBe(false);
+  });
+});
+
+describe("duplicate groups", () => {
+  // "200" (renthub) is canonical; "ph-9" (propertyhub) is its duplicate; "100" is standalone.
+  const canonical = listing("200", { daily: amount(700), groupId: "200" });
+  const duplicate = listing("ph-9", {
+    daily: amount(400),
+    source: "propertyhub",
+    propertyType: "CONDO",
+    groupId: "200",
+  });
+  const standalone = listing("100", { daily: amount(600) });
+  const list = [duplicate, standalone, canonical];
+
+  it("keeps one listing per group: the canonical member when it matches", () => {
+    expect(ids(applySearch(list, DEFAULT_SEARCH))).toEqual(["100", "200"]);
+  });
+
+  it("falls back to a matching member when the canonical one is filtered out", () => {
+    expect(ids(applySearch(list, { ...DEFAULT_SEARCH, max: 500 }))).toEqual(["ph-9"]);
+    expect(ids(applySearch(list, { ...DEFAULT_SEARCH, sources: ["propertyhub"] }))).toEqual([
+      "ph-9",
+    ]);
+    expect(ids(applySearch(list, { ...DEFAULT_SEARCH, types: ["condo"] }))).toEqual(["ph-9"]);
+    expect(ids(applySearch(list, { ...DEFAULT_SEARCH, sources: ["renthub"] }))).toEqual([
+      "100",
+      "200",
+    ]);
+  });
+
+  it("picks the smallest id when no canonical member is present", () => {
+    const a = listing("b-2", { groupId: "x" });
+    const b = listing("b-1", { groupId: "x" });
+    expect(ids(oneListingPerGroup([a, b]))).toEqual(["b-1"]);
+    expect(ids(oneListingPerGroup([b, a, listing("x", { groupId: "x" })]))).toEqual(["x"]);
   });
 });
 

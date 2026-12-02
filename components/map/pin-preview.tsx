@@ -4,10 +4,11 @@ import { AdvancedMarker } from "@vis.gl/react-google-maps";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { type MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { ContactsBlock, ListingBadges, PriceLines } from "@/components/list/listing-details";
 import { LazyImage } from "@/components/ui-ext/lazy-image";
 import { Spinner } from "@/components/ui-ext/spinner";
 import { thumbUrl, thumbUrlFor } from "@/lib/images";
-import { formatPinPrice, formatPriceFull } from "@/lib/listings/format";
+import { formatPinPrice } from "@/lib/listings/format";
 import type { ListingCard, Pin, PriceMode } from "@/lib/listings/types";
 import { useCard } from "@/lib/queries";
 import { type MapUiState, useMapUi } from "@/lib/store";
@@ -102,14 +103,17 @@ export function PinPreview({ pinsById, mode }: PinPreviewProps) {
         {listing ? (
           <>
             <PreviewPhotos key={listing.id} listing={listing} onNavPress={setNavPress} />
-            <div className="flex flex-col gap-0.5 p-2 text-xs">
+            <div
+              className="flex flex-col gap-0.5 p-2 text-xs"
+              // A press on a contact link opens it; it must not also select the listing.
+              onPointerDownCapture={(event) =>
+                setNavPress(event.target instanceof Element && event.target.closest("a") !== null)
+              }
+            >
               <div className="line-clamp-2 text-sm leading-tight font-medium">{listing.name}</div>
-              <div className={cn(mode === "day" ? "font-semibold" : "text-neutral-500")}>
-                {formatPriceFull(listing.daily, "day")}
-              </div>
-              <div className={cn(mode === "month" ? "font-semibold" : "text-neutral-500")}>
-                {formatPriceFull(listing.monthly, "month")}
-              </div>
+              <ListingBadges listing={listing} className="my-0.5" />
+              <PriceLines listing={listing} mode={mode} mutedClass="text-neutral-500" />
+              <ContactsBlock listing={listing} className="mt-1" />
             </div>
           </>
         ) : (

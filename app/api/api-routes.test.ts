@@ -2,11 +2,13 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { DEFAULT_SEARCH } from "@/lib/listings/filter";
 import type { ListingCard } from "@/lib/listings/types";
 
 const card = (id: string): ListingCard => ({
   id,
   source: "renthub",
+  propertyType: "APARTMENT",
   slug: `slug-${id}`,
   name: `Listing ${id}`,
   district: null,
@@ -15,11 +17,16 @@ const card = (id: string): ListingCard => ({
   lng: null,
   daily: { type: "AMOUNT", min: 500, max: 500 },
   monthly: { type: "CALL", min: null, max: null },
+  short: { type: "NONE", min: null, max: null },
+  shortTerms: {},
   cover: null,
   pictures: [],
   roomCount: 1,
   refreshedAt: null,
   deleted: false,
+  groupId: null,
+  alternates: [],
+  contacts: {},
 });
 
 const query = vi.hoisted(() => ({
@@ -33,6 +40,7 @@ vi.mock("@/lib/listings/api-query", () => query);
 
 const favoritesDb = vi.hoisted(() => ({
   listFavoriteIds: vi.fn(),
+  listFavoriteGroupMembers: vi.fn(),
   addFavorite: vi.fn(),
   removeFavorite: vi.fn(),
 }));
@@ -63,6 +71,7 @@ beforeEach(() => {
   query.getListingCards.mockImplementation(async (ids: string[]) => ids.map(card));
   query.getNoLocationPage.mockResolvedValue({ listings: [card("9")], nextOffset: 20 });
   favoritesDb.listFavoriteIds.mockResolvedValue(["12", "ph-34"]);
+  favoritesDb.listFavoriteGroupMembers.mockResolvedValue({ "ph-34": ["56"] });
   favoritesDb.addFavorite.mockResolvedValue(undefined);
   favoritesDb.removeFavorite.mockResolvedValue(undefined);
 });
@@ -80,7 +89,13 @@ describe("GET /api/pins", () => {
     });
     expect(query.getPins).toHaveBeenCalledWith(
       { south: 18.7, west: 98.9, north: 18.9, east: 99.1 },
-      { mode: "month", max: Number.POSITIVE_INFINITY, call: true, sort: "price-asc" },
+      {
+        ...DEFAULT_SEARCH,
+        mode: "month",
+        max: Number.POSITIVE_INFINITY,
+        call: true,
+        sort: "price-asc",
+      },
     );
   });
 
@@ -90,6 +105,9 @@ describe("GET /api/pins", () => {
       "/api/pins?bbox=1,2,3",
       "/api/pins?bbox=19,98,18,99",
       "/api/pins?bbox=18.7,98.9,18.9,99.1&mode=year",
+      "/api/pins?bbox=18.7,98.9,18.9,99.1&types=castle",
+      "/api/pins?bbox=18.7,98.9,18.9,99.1&types=condo,castle",
+      "/api/pins?bbox=18.7,98.9,18.9,99.1&sources=airbnb",
     ]) {
       const response = await pins(get(path));
       expect(response.status, path).toBe(400);
@@ -164,7 +182,7 @@ describe("/api/favorites", () => {
     const response = await favoritesRoute.GET();
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("no-store");
-    expect(await response.json()).toEqual({ ids: ["12", "ph-34"] });
+    expect(await response.json()).toEqual({ ids: ["12", "ph-34"], members: { "ph-34": ["56"] } });
     expect(connection).toHaveBeenCalled();
   });
 
@@ -172,7 +190,7 @@ describe("/api/favorites", () => {
     const response = await favoritesRoute.PUT(send("PUT", "/api/favorites", '{"id":"ph-34"}'));
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("no-store");
-    expect(await response.json()).toEqual({ ids: ["12", "ph-34"] });
+    expect(await response.json()).toEqual({ ids: ["12", "ph-34"], members: { "ph-34": ["56"] } });
     expect(favoritesDb.addFavorite).toHaveBeenCalledWith("ph-34");
   });
 

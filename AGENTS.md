@@ -1,6 +1,6 @@
 # renthub-thai-map
 
-Map + list of Chiang Mai daily rentals scraped from renthub.in.th (which has no map).
+Map + list of Chiang Mai rentals (daily, monthly, short-contract; apartments, hotels, condos, houses) scraped from renthub.in.th and propertyhub.in.th.
 
 **Stack:** pnpm, Node 24, ESM, TypeScript strict · Next.js 16 App Router, React 19, Tailwind v4,
 shadcn/ui · Neon Postgres + Drizzle ORM (neon-http) · `@vis.gl/react-google-maps` · zustand, nuqs ·
@@ -17,8 +17,8 @@ zod · vitest · oxlint + oxfmt · Vercel Hobby (region `sin1`).
 
 **Rules**
 
-- Images are hotlinked from the sources' CDNs (`CDN_BASES` in `lib/images.ts`: renthub,
-  propertyhub), never stored or proxied. Use plain `<img>`, not `next/image`.
+- Images are hotlinked from `https://bcdn.renthub.in.th` and `https://bcdn.propertyhub.in.th`
+  (`CDN_BASES` in `lib/images.ts`), never stored or proxied. Use plain `<img>`, not `next/image`.
 - Owner contacts live in `listings.contacts` (`ListingContacts`), taken only from each source's
   structured contact field (renthub `contactInformation`) via `normalizeContacts` in
   `scripts/scrape/shared/contacts.ts`; the scraper and the daily cron refresh them. Contacts in
@@ -26,7 +26,7 @@ zod · vitest · oxlint + oxfmt · Vercel Hobby (region `sin1`).
   `redactContacts` (`scripts/scrape/shared/redact.ts`). `description` is the source's raw HTML.
   Logs, tests and fixtures carry counts and fake values (`0800000000`, `owner@example.com`) only.
 - Favorites are one shared list for every visitor: table `favorites` (no identity, no FK), API
-  `app/api/favorites` (`GET`, `PUT {id}`, `DELETE ?id=`), never cached.
+  `app/api/favorites` (`GET`, `PUT {id}`, `DELETE ?id=`), never cached; client in `lib/favorites.ts`.
 - Schema changes only through drizzle-kit migrations in `drizzle/`.
 - Never load a whole scraped payload into context; use `jq` to extract fragments.
 - Never print or commit secrets; only `.env.example` is committed.
@@ -36,7 +36,8 @@ zod · vitest · oxlint + oxfmt · Vercel Hobby (region `sin1`).
 - `app/`: routes and API handlers (`app/api/*`) · `components/{top-bar,map,list,viewer,ui}`
 - `lib/db/`: Drizzle schema + client · `lib/listings/`: queries, types, filters, formatting
 - Data API: `app/api/{pins,listings,listings/no-location}` → `lib/listings/api-query.ts` (cached,
-  tag `listings`), SQL in `api-sql.ts`, shared param parsing in `api-params.ts`
+  tag `listings`), SQL in `api-sql.ts`, shared param parsing in `api-params.ts`. One entry per
+  duplicate group (`group_id`); `lib/listings/filter.ts` is the client mirror of the SQL filter.
 - Client data: `/` is a static shell with no listing data. `lib/api-client.ts` (fetchers + batching
   card loader), `lib/queries.ts` (TanStack Query hooks: `usePins`, `useCard`, `useCards`,
   `useNoLocation`), `components/providers.tsx` (QueryClient). Loaders: `components/ui-ext/`

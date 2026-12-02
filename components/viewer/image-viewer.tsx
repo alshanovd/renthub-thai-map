@@ -4,11 +4,13 @@ import { ChevronLeft, ChevronRight, ExternalLink, Heart, ImageOff, XIcon } from 
 import { Dialog as DialogPrimitive } from "radix-ui";
 import { type PointerEvent, useCallback, useEffect, useRef, useState } from "react";
 
+import { ContactsBlock, groupMemberIds, groupMembers } from "@/components/list/listing-details";
 import { Dialog, DialogOverlay, DialogPortal, DialogTitle } from "@/components/ui/dialog";
 import { LazyImage } from "@/components/ui-ext/lazy-image";
 import { Spinner } from "@/components/ui-ext/spinner";
 import { useFavorites } from "@/lib/favorites";
 import { fullUrl, listingUrl, thumbUrl } from "@/lib/images";
+import { SOURCE_LABELS } from "@/lib/listings/facets";
 import type { ListingSource, ListingSummary } from "@/lib/listings/types";
 import { useCard } from "@/lib/queries";
 import { type ViewerTarget, useMapUi } from "@/lib/store";
@@ -171,24 +173,27 @@ function ViewerBody({ listing, index: rawIndex }: { listing: ListingSummary; ind
           className={roundButton}
           aria-label={favorite ? "Remove from favorites" : "Add to favorites"}
           aria-pressed={favorite}
-          onClick={() => toggle(listing.id)}
+          onClick={() => toggle(listing.id, groupMemberIds(listing))}
         >
           <Heart
             className={cn("size-5", favorite ? "fill-rose-500 text-rose-500" : "text-white")}
             aria-hidden
           />
         </button>
-        <a
-          href={listingUrl(listing)}
-          target="_blank"
-          rel="noopener noreferrer"
-          aria-label="Open on renthub"
-          className="flex shrink-0 items-center justify-center rounded-full px-3 py-1.5 text-sm font-medium text-white hover:bg-white/15 focus-visible:ring-2 focus-visible:ring-white/70 focus-visible:outline-none max-[400px]:size-9 max-[400px]:p-0"
-        >
-          {/* Under 400px only the icon fits next to the name. */}
-          <span className="max-[400px]:hidden">Open on renthub ↗</span>
-          <ExternalLink className="size-5 min-[401px]:hidden" aria-hidden />
-        </a>
+        {groupMembers(listing).map((member) => (
+          <a
+            key={member.id}
+            href={listingUrl(member)}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label={`Open on ${SOURCE_LABELS[member.source]}`}
+            className="flex shrink-0 items-center justify-center rounded-full px-3 py-1.5 text-sm font-medium text-white hover:bg-white/15 focus-visible:ring-2 focus-visible:ring-white/70 focus-visible:outline-none max-[400px]:size-9 max-[400px]:p-0"
+          >
+            {/* Under 400px only the icon fits next to the name. */}
+            <span className="max-[400px]:hidden">Open on {SOURCE_LABELS[member.source]} ↗</span>
+            <ExternalLink className="size-5 min-[401px]:hidden" aria-hidden />
+          </a>
+        ))}
         <DialogPrimitive.Close className={roundButton} aria-label="Close">
           <XIcon className="size-5" aria-hidden />
         </DialogPrimitive.Close>
@@ -236,6 +241,7 @@ function ViewerBody({ listing, index: rawIndex }: { listing: ListingSummary; ind
           </>
         ) : null}
       </div>
+      <ContactsBlock listing={listing} dark className="m-2 shrink-0 px-3 py-2 text-xs" />
     </div>
   );
 }

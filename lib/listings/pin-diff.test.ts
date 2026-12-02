@@ -17,6 +17,8 @@ describe("pinView", () => {
   it("formats the label for the mode", () => {
     expect(pinView(pin("a", { price: 7500 }), "month", NO_FAVORITES).label).toBe("฿7.5k");
     expect(pinView(pin("a", { price: 500 }), "day", NO_FAVORITES).label).toBe("฿500");
+    expect(pinView(pin("a", { price: 4500 }), "short", NO_FAVORITES).label).toBe("฿4.5k");
+    expect(pinView(pin("a", { price: 120_000 }), "month", NO_FAVORITES).label).toBe("฿120k");
     expect(pinView(pin("a", { price: null, kind: "call" }), "day", NO_FAVORITES).label).toBe(
       "Call",
     );

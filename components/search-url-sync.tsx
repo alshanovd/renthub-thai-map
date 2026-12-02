@@ -13,10 +13,10 @@ import {
 } from "@/lib/search-params";
 
 /**
- * Two-way sync between the applied-search store and `?mode=&max=&call=&sort=`.
+ * Two-way sync between the applied-search store and `?mode=&max=&call=&sort=&types=&sources=`.
  * - URL → store on first load and on any external URL change (values are normalized, so an
  *   out-of-range `max` is clamped).
- * - store → URL whenever the applied search changes. Only these four keys are written, so `?id=`
+ * - store → URL whenever the applied search changes. Only these six keys are written, so `?id=`
  *   (owned by `SelectionUrlSync`) is left alone.
  * Both directions compare normalized values (`setSearch` ignores equal searches) and URL → store
  * runs only when the query string actually changed, so they never echo.
