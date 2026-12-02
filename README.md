@@ -35,7 +35,27 @@ contact details are never saved.
 
 ## Refreshing the live data
 
-The data only changes when you run the scraper; there is no cron.
+**Daily refresh (cron).** Vercel Cron calls `GET /api/cron/refresh` every day at 20:00 UTC
+(03:00 Bangkok), authenticated with `Authorization: Bearer $CRON_SECRET`. Within a 240 s budget
+it:
+
+1. fetches every search page of every source;
+2. fetches details only for new listings, listings whose `updatedAt` changed, and soft-deleted
+   listings that reappeared, and bumps `last_seen_at` for the rest without a detail fetch
+   (contacts that come with search results are updated too);
+3. spends the remaining budget re-fetching the oldest details (`detail_fetched_at`), so every
+   listing's prices and contacts are refreshed over a few days;
+4. soft-deletes listings that are gone, per source and only when all its searches loaded;
+5. regroups duplicates and invalidates the server cache.
+
+Whatever doesn't fit in the budget is picked up the next day. Run the same thing locally (no disk
+cache) with:
+
+```sh
+pnpm scrape --refresh [--budget <seconds>]
+```
+
+**Full scrape.** `pnpm scrape` still re-fetches every detail page:
 
 ```sh
 pnpm scrape
@@ -43,10 +63,10 @@ pnpm scrape
 
 It fetches the listings (responses are cached in `.cache/` for 12 hours, so a rerun within that
 window makes no requests to renthub), upserts them into the production database and soft-deletes
-listings that disappeared. When `REVALIDATE_URL` is set it then calls
-`POST /api/revalidate` with `REVALIDATE_SECRET`, and the log ends with `revalidate: HTTP 200`.
+listings that disappeared. Both commands then call `POST /api/revalidate` with
+`REVALIDATE_SECRET` when `REVALIDATE_URL` is set, and the log ends with `revalidate: HTTP 200`.
 The site serves the new data on the next request; "Updated …" in the top bar shows the time of
-the last successful full scrape.
+the last successful full scrape or refresh.
 
 ## Architecture: data loading
 

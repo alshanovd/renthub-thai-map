@@ -19,10 +19,14 @@ import {
   type FetchListingsResult,
 } from "./pipeline";
 import { createPersistence, type Persistence, type RunStats } from "./persist";
+import { describeError, formatRefreshSummary, runRefresh } from "./refresh";
 import { contactsSummary } from "./shared/contacts";
 import { errorMessage } from "./shared/next-site";
 import { allSearchKeys, findSearch, findSource, SOURCES } from "./sources";
 import type { SearchDef, SourceDefinition, SourceStats } from "./sources/types";
+
+/** Same as the cron route's budget. */
+export const DEFAULT_REFRESH_BUDGET_S = 240;
 
 export const USAGE = `Usage: pnpm scrape [options]
 
@@ -38,6 +42,11 @@ Options:
   --offline            Never use the network; cache only
   --dry-run            Don't write to the database
   --concurrency <n>    Max parallel requests per site (default: 2)
+  --refresh            Incremental refresh (what the daily cron runs): every search page, but
+                       details only for new, changed and reappeared listings, then the oldest
+                       details until the budget ends. No disk cache; every search of the
+                       selected sources (only --source and --concurrency combine with it)
+  --budget <seconds>   Time budget of --refresh: no request starts after it (default: ${DEFAULT_REFRESH_BUDGET_S})
   --help               Print this help
 `;
 
@@ -54,6 +63,10 @@ export interface CliOptions {
   dryRun: boolean;
   concurrency: number;
   plan: SourcePlan[];
+  /** `--refresh`: run `runRefresh` instead of the full scrape. */
+  refresh: boolean;
+  /** `--budget` of `--refresh`, in seconds. */
+  budgetSeconds: number;
   help: boolean;
 }
 
@@ -141,11 +154,30 @@ export function parseCliArgs(argv: string[]): CliOptions {
         concurrency: { type: "string", default: "2" },
         source: { type: "string", multiple: true },
         search: { type: "string", multiple: true },
+        refresh: { type: "boolean", default: false },
+        budget: { type: "string" },
         help: { type: "boolean", short: "h", default: false },
       },
     }));
   } catch (error) {
     throw new UsageError(errorMessage(error));
+  }
+
+  const refresh = values.refresh ?? false;
+  if (refresh) {
+    // A refresh covers every search of a source (it soft-deletes per source) and never reads
+    // the disk cache or skips writes.
+    const incompatible = [
+      values.search ? "--search" : "",
+      values.limit !== undefined ? "--limit" : "",
+      values.offline ? "--offline" : "",
+      values["dry-run"] ? "--dry-run" : "",
+    ].filter(Boolean);
+    if (incompatible.length > 0) {
+      throw new UsageError(`--refresh can't be combined with ${incompatible.join(", ")}`);
+    }
+  } else if (values.budget !== undefined) {
+    throw new UsageError("--budget only applies to --refresh");
   }
 
   return {
@@ -155,6 +187,9 @@ export function parseCliArgs(argv: string[]): CliOptions {
     dryRun: values["dry-run"] ?? false,
     concurrency: toNumber("concurrency", values.concurrency, { integer: true, min: 1 }) ?? 2,
     plan: planRun(listFlag(values.source), listFlag(values.search)),
+    refresh,
+    budgetSeconds:
+      toNumber("budget", values.budget, { integer: false, min: 1 }) ?? DEFAULT_REFRESH_BUDGET_S,
     help: values.help ?? false,
   };
 }
@@ -233,18 +268,7 @@ export async function scrapeSource(plan: SourcePlan, ctx: RunContext): Promise<S
   };
 }
 
-/**
- * Error text for logs and `scrape_runs.error`. Drizzle query errors embed the full SQL and every
- * parameter; keep only the database's own message and the start of the statement.
- */
-export function describeError(error: unknown): string {
-  if (error instanceof Error && error.message.startsWith("Failed query:")) {
-    const statement = error.message.slice("Failed query: ".length, 60).trim();
-    const cause = error.cause instanceof Error ? error.cause.message : "unknown cause";
-    return `database error: ${cause} (in: ${statement}…)`;
-  }
-  return errorMessage(error);
-}
+export { describeError };
 
 export function formatDuration(ms: number): string {
   const seconds = Math.round(ms / 1000);
@@ -275,6 +299,37 @@ async function revalidate(): Promise<void> {
 
 const consoleLog = (line: string) => console.log(line);
 
+/** `--refresh`: the cron's incremental refresh, run locally without the disk cache. */
+async function refreshMain(options: CliOptions): Promise<number> {
+  const sources = options.plan.map((plan) => plan.source);
+  console.log(
+    `[scrape] refresh sources=${sources.map((s) => s.name).join(",")} ` +
+      `budget=${options.budgetSeconds}s concurrency=${options.concurrency}`,
+  );
+  const summary = await runRefresh({
+    budgetMs: options.budgetSeconds * 1000,
+    cache: null,
+    sources,
+    concurrency: options.concurrency,
+    log: consoleLog,
+  });
+  console.log(`[scrape] refresh ${formatRefreshSummary(summary)}`);
+  if (summary.status === "busy") return 1;
+  for (const s of summary.sources) {
+    console.log(
+      `[scrape] ${s.name} — listed ${s.listed} · complete searches ${s.completeSearches.join(",") || "none"} · ` +
+        `queued new ${s.queued.new} / changed ${s.queued.changed} / reappeared ${s.queued.reappeared} · ` +
+        `seen ${s.seen} · contacts ${s.contactsUpdated} · details ${s.detailsFetched} · ` +
+        `upserted ${s.upserted} (rolling ${s.rolling}) · no-location ${s.noLocation} · gone ${s.gone} · ` +
+        `invalid ${s.invalid} · failed ${s.failed} · queue left ${s.queueLeft} · soft-deleted ${s.softDeleted}` +
+        (s.error ? ` · ERROR ${s.error}` : ""),
+    );
+  }
+  for (const problem of summary.problems) console.log(`[scrape] note: ${problem}`);
+  await revalidate();
+  return summary.status === "success" ? 0 : 1;
+}
+
 async function main(argv: string[]): Promise<number> {
   let options: CliOptions;
   try {
@@ -288,6 +343,7 @@ async function main(argv: string[]): Promise<number> {
     console.log(USAGE);
     return 0;
   }
+  if (options.refresh) return refreshMain(options);
 
   const started = Date.now();
   const searchKeys = options.plan.flatMap((plan) => plan.searches.map((search) => search.key));

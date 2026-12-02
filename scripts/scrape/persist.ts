@@ -5,11 +5,14 @@
 import {
   and,
   arrayContained,
+  desc,
   eq,
   getTableColumns,
+  gt,
   inArray,
   isNull,
   lt,
+  lte,
   sql,
   type SQL,
 } from "drizzle-orm";
@@ -18,6 +21,7 @@ import { getDb, type Db } from "@/lib/db/client";
 import {
   listings,
   scrapeRuns,
+  type ListingContacts,
   type ListingSource,
   type NewListing,
   type ScrapeRunKind,
@@ -100,6 +104,27 @@ export function softDeleteMissingWhere(
 export interface SeenListing {
   id: string;
   searches: readonly string[];
+}
+
+/** What the refresh needs to know about a listing already in the DB. */
+export interface StoredListingState {
+  /** The source's `updatedAt` as last stored (`renthub_updated_at`). */
+  updatedAt: Date | null;
+  deletedAt: Date | null;
+  detailFetchedAt: Date;
+}
+
+/** Ids per `select … where id in (…)` and per batched update. */
+export const ID_CHUNK_SIZE = 500;
+
+const toDate = (value: Date | string | null): Date | null =>
+  value === null ? null : value instanceof Date ? value : new Date(value);
+
+/** A `scrape_runs` row that is still `running` and younger than the lock window. */
+export interface RunningRun {
+  id: number;
+  startedAt: Date;
+  kind: ScrapeRunKind;
 }
 
 export function createPersistence(db: Db = getDb()) {
@@ -198,7 +223,13 @@ export function createPersistence(db: Db = getDb()) {
 
   async function finishRun(
     id: number,
-    outcome: { status: Exclude<ScrapeRunStatus, "running">; stats: RunStats; error?: string },
+    outcome: {
+      status: Exclude<ScrapeRunStatus, "running">;
+      stats: RunStats;
+      error?: string;
+      /** Overrides the `partial` flag set by `startRun` (a refresh knows it only at the end). */
+      partial?: boolean;
+    },
   ): Promise<void> {
     await db
       .update(scrapeRuns)
@@ -206,12 +237,127 @@ export function createPersistence(db: Db = getDb()) {
         ...outcome.stats,
         status: outcome.status,
         error: outcome.error ?? null,
+        ...(outcome.partial === undefined ? {} : { partial: outcome.partial }),
         finishedAt: sql`now()`,
       })
       .where(eq(scrapeRuns.id, id));
   }
 
-  return { startRun, upsertListings, markSeen, softDeleteMissing, finishRun };
+  /**
+   * Starts a run unless another one is `running` and started less than `lockMs` ago (returned as
+   * `busy`). Older `running` rows are dead runs (a killed function or process) and are marked
+   * `failed` with `error = 'stale'` first. The check and the insert are one statement.
+   */
+  async function tryStartRun(
+    searches: readonly string[],
+    kind: ScrapeRunKind,
+    lockMs: number,
+  ): Promise<{ run: StartedRun } | { busy: RunningRun }> {
+    const startedAt = new Date();
+    const cutoff = new Date(startedAt.getTime() - lockMs);
+    await db
+      .update(scrapeRuns)
+      .set({ status: "failed", error: "stale", finishedAt: sql`now()` })
+      .where(and(eq(scrapeRuns.status, "running"), lte(scrapeRuns.startedAt, cutoff)));
+    const inserted = await db.execute<{ id: number }>(sql`
+      insert into ${scrapeRuns} (status, kind, searches, partial, started_at)
+      select 'running', ${kind}, ${textArray(searches)}, false, ${startedAt.toISOString()}::timestamptz
+      where not exists (
+        select 1 from ${scrapeRuns}
+        where status = 'running' and started_at > ${cutoff.toISOString()}::timestamptz
+      )
+      returning id`);
+    const id = inserted.rows[0]?.id;
+    if (id !== undefined) return { run: { id: Number(id), startedAt } };
+
+    const [running] = await db
+      .select({ id: scrapeRuns.id, startedAt: scrapeRuns.startedAt, kind: scrapeRuns.kind })
+      .from(scrapeRuns)
+      .where(and(eq(scrapeRuns.status, "running"), gt(scrapeRuns.startedAt, cutoff)))
+      .orderBy(desc(scrapeRuns.startedAt))
+      .limit(1);
+    if (!running) throw new Error("scrape_runs lock: no row inserted and no running run found");
+    return { busy: running };
+  }
+
+  /** Stored state of the listings among `ids` that exist (deleted or not). */
+  async function loadListingStates(
+    ids: readonly string[],
+  ): Promise<Map<string, StoredListingState>> {
+    const states = new Map<string, StoredListingState>();
+    const unique = [...new Set(ids)];
+    for (let i = 0; i < unique.length; i += ID_CHUNK_SIZE) {
+      const rows = await db
+        .select({
+          id: listings.id,
+          updatedAt: listings.renthubUpdatedAt,
+          deletedAt: listings.deletedAt,
+          detailFetchedAt: listings.detailFetchedAt,
+        })
+        .from(listings)
+        .where(inArray(listings.id, unique.slice(i, i + ID_CHUNK_SIZE)));
+      for (const row of rows) {
+        states.set(row.id, {
+          updatedAt: toDate(row.updatedAt),
+          deletedAt: toDate(row.deletedAt),
+          detailFetchedAt: toDate(row.detailFetchedAt) ?? new Date(0),
+        });
+      }
+    }
+    return states;
+  }
+
+  /** Soft-deletes the active listings among `ids` (detail pages that came back gone). */
+  async function softDeleteIds(ids: readonly string[]): Promise<number> {
+    const unique = [...new Set(ids)];
+    let deleted = 0;
+    for (let i = 0; i < unique.length; i += ID_CHUNK_SIZE) {
+      const result = await db
+        .update(listings)
+        .set({ deletedAt: sql`now()` })
+        .where(
+          and(isNull(listings.deletedAt), inArray(listings.id, unique.slice(i, i + ID_CHUNK_SIZE))),
+        )
+        .returning({ id: listings.id });
+      deleted += result.length;
+    }
+    return deleted;
+  }
+
+  /**
+   * Writes contacts that came with search results (no detail fetch), only to rows whose stored
+   * contacts differ. One statement per batch; returns the number of rows changed.
+   */
+  async function updateContacts(
+    items: ReadonlyArray<{ id: string; contacts: ListingContacts }>,
+  ): Promise<number> {
+    let updated = 0;
+    for (let i = 0; i < items.length; i += ID_CHUNK_SIZE) {
+      const batch = JSON.stringify(items.slice(i, i + ID_CHUNK_SIZE));
+      const result = await db
+        .update(listings)
+        .set({ contacts: sql`v.contacts` })
+        .from(sql`jsonb_to_recordset(${batch}::jsonb) as v(id text, contacts jsonb)`)
+        .where(
+          and(eq(listings.id, sql`v.id`), sql`${listings.contacts} is distinct from v.contacts`),
+        )
+        .returning({ id: listings.id });
+      updated += result.length;
+    }
+    return updated;
+  }
+
+  return {
+    startRun,
+    tryStartRun,
+    upsertListings,
+    markSeen,
+    loadListingStates,
+    softDeleteIds,
+    updateContacts,
+    softDeleteMissing,
+    finishRun,
+  };
 }
 
 export type Persistence = ReturnType<typeof createPersistence>;

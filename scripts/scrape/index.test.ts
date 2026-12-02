@@ -15,6 +15,8 @@ describe("parseCliArgs", () => {
       dryRun: false,
       concurrency: 2,
       plan: SOURCES.map((source) => ({ source, searches: [...source.searches] })),
+      refresh: false,
+      budgetSeconds: 240,
       help: false,
     });
     expect(planKeys([])).toContainEqual(["renthub", ["daily", "monthly", "short"]]);
@@ -63,6 +65,20 @@ describe("parseCliArgs", () => {
     expect(() => parseCliArgs(["--search", "weekly"])).toThrow(/unknown --search/);
     expect(() => parseCliArgs(["--source", "airbnb"])).toThrow(/unknown --source/);
     expect(() => parseCliArgs(["--nope"])).toThrow(UsageError);
+  });
+
+  it("parses --refresh and --budget", () => {
+    expect(parseCliArgs(["--refresh", "--budget", "60"])).toMatchObject({
+      refresh: true,
+      budgetSeconds: 60,
+    });
+    expect(parseCliArgs(["--refresh", "--source", "renthub"]).refresh).toBe(true);
+    expect(() => parseCliArgs(["--budget", "60"])).toThrow(/only applies to --refresh/);
+    expect(() => parseCliArgs(["--refresh", "--budget", "0"])).toThrow(UsageError);
+    expect(() => parseCliArgs(["--refresh", "--search", "daily"])).toThrow(/--search/);
+    expect(() => parseCliArgs(["--refresh", "--limit", "5", "--dry-run"])).toThrow(
+      /--limit, --dry-run/,
+    );
   });
 });
 

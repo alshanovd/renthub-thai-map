@@ -1,4 +1,4 @@
-import { and, eq, max, sql } from "drizzle-orm";
+import { and, eq, max, or, sql } from "drizzle-orm";
 
 import { type Db, schema } from "@/lib/db/client";
 
@@ -90,11 +90,21 @@ export function toListingSummary(row: SummaryRow): ListingSummary {
   };
 }
 
-/** ISO `finished_at` of the latest successful, non-partial scrape run (uncached). */
+/**
+ * ISO `finished_at` of the latest successful run that checked the listings' status (uncached):
+ * a non-partial full scrape, or any successful refresh. A refresh is accepted even when partial
+ * (budget ran out, or a search failed): every listing it saw has a fresh status and leftovers
+ * keep their previous details. A refresh that saw nothing is recorded as failed, not success.
+ */
 export async function queryLastScrapeAt(db: Db): Promise<string | null> {
   const [lastRun] = await db
     .select({ finishedAt: max(scrapeRuns.finishedAt) })
     .from(scrapeRuns)
-    .where(and(eq(scrapeRuns.status, "success"), eq(scrapeRuns.partial, false)));
+    .where(
+      and(
+        eq(scrapeRuns.status, "success"),
+        or(eq(scrapeRuns.partial, false), eq(scrapeRuns.kind, "refresh")),
+      ),
+    );
   return toIso(lastRun?.finishedAt);
 }
