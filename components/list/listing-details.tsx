@@ -6,7 +6,7 @@ import type { MouseEvent } from "react";
 import { listingUrl } from "@/lib/images";
 import { type ContactLink, contactsEntries } from "@/lib/listings/contacts";
 import { propertyTypeLabel, SOURCE_LABELS } from "@/lib/listings/facets";
-import { formatPriceFull, formatShortTerms } from "@/lib/listings/format";
+import { displayPrices, formatPriceFull, formatShortTerms } from "@/lib/listings/format";
 import type { ListingCard, ListingSource, PriceMode } from "@/lib/listings/types";
 import { cn } from "@/lib/utils";
 
@@ -67,7 +67,8 @@ export function ListingBadges({
 
 /**
  * Daily and monthly lines, a short-contract line when one is offered, and (in short mode) the
- * per-term line `1 mo ฿4,500 · 3 mo ฿4,000`. The active mode's line is bold.
+ * per-term line `1 mo ฿4,500 · 3 mo ฿4,000`. The active mode's line is bold. A grouped listing
+ * shows its group's combined prices (`displayPrices`).
  */
 export function PriceLines({
   listing,
@@ -79,15 +80,16 @@ export function PriceLines({
   mutedClass?: string;
 }) {
   const tone = (active: boolean) => (active ? "font-semibold" : mutedClass);
-  const terms = mode === "short" ? formatShortTerms(listing.shortTerms) : "";
+  const prices = displayPrices(listing);
+  const terms = mode === "short" ? formatShortTerms(prices.shortTerms) : "";
   return (
     <>
-      <p className={tone(mode === "day")}>{formatPriceFull(listing.daily, "day")}</p>
-      <p className={tone(mode === "month")}>{formatPriceFull(listing.monthly, "month")}</p>
-      {listing.short.type !== "NONE" ? (
+      <p className={tone(mode === "day")}>{formatPriceFull(prices.daily, "day")}</p>
+      <p className={tone(mode === "month")}>{formatPriceFull(prices.monthly, "month")}</p>
+      {prices.short.type !== "NONE" ? (
         <p className={tone(mode === "short")}>
           <span className="font-normal">Short </span>
-          {formatPriceFull(listing.short, "short")}
+          {formatPriceFull(prices.short, "short")}
         </p>
       ) : null}
       {terms ? <p className={cn("tabular-nums", mutedClass)}>{terms}</p> : null}

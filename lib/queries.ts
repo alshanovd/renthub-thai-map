@@ -69,6 +69,8 @@ export type PinsState = {
   /** Filtered listings with coordinates in the whole DB; null until loaded. */
   total: number | null;
   noLocationTotal: number | null;
+  /** False when the type/source selection has no amount in this mode; null until loaded. */
+  modeHasPrices: boolean | null;
   lastScrapeAt: string | null;
   /** True once a pins response (for any area/search) is shown. */
   loaded: boolean;
@@ -111,6 +113,7 @@ export function usePins(): PinsState {
     pins: outside || !data ? NO_PINS : data.pins,
     total: data?.total ?? null,
     noLocationTotal: data?.noLocationTotal ?? null,
+    modeHasPrices: data?.modeHasPrices ?? null,
     lastScrapeAt: data?.lastScrapeAt ?? null,
     loaded: data !== undefined || outside,
     isFetching,

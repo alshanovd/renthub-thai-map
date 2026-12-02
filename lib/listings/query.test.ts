@@ -28,6 +28,7 @@ const base = {
   renthubRefreshedAt: new Date("2026-10-01T00:00:00Z"),
   deletedAt: null,
   groupId: "123",
+  groupPrices: null,
   contacts: { name: "Owner", phones: ["0800000000"] },
   alternates: [{ id: "ph-5", source: "propertyhub" as const, slug: "dup", contacts: {} }],
 };
@@ -54,6 +55,7 @@ describe("toListingSummary", () => {
       refreshedAt: "2026-10-01T00:00:00.000Z",
       deleted: false,
       groupId: "123",
+      groupPrices: null,
       alternates: [{ id: "ph-5", source: "propertyhub", slug: "dup", contacts: {} }],
       contacts: { name: "Owner", phones: ["0800000000"] },
     });

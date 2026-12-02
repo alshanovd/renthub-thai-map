@@ -42,6 +42,7 @@ function listing(id: string, overrides: Partial<ListingSummary> = {}): ListingSu
     refreshedAt: null,
     deleted: false,
     groupId: null,
+    groupPrices: null,
     alternates: [],
     contacts: {},
     ...overrides,

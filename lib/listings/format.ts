@@ -1,10 +1,22 @@
-import type { PriceMode, PriceRange, ShortTerms } from "./types";
+import type { GroupPrices, ListingSummary, PriceMode, PriceRange, ShortTerms } from "./types";
 
 const THB = "฿";
 const DASH = "—";
 const EN_DASH = "–";
 
 const intFormat = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
+
+/**
+ * The prices to show for a listing: its duplicate group's combined prices when grouped, else its
+ * own. Display only: filters, sort and pins use the listing's own prices.
+ */
+export function displayPrices(
+  listing: Pick<ListingSummary, "daily" | "monthly" | "short" | "shortTerms" | "groupPrices">,
+): GroupPrices {
+  if (listing.groupPrices) return listing.groupPrices;
+  const { daily, monthly, short, shortTerms } = listing;
+  return { daily, monthly, short, shortTerms };
+}
 
 /** The price as a number pair when the range is a usable `AMOUNT`, otherwise null. */
 function amount(range: PriceRange): { min: number; max: number } | null {

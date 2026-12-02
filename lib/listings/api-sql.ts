@@ -48,6 +48,22 @@ const anyOf = (column: SQL, values: readonly string[]) =>
     sql`, `,
   )}]::text[])`;
 
+/** The type and source filters of `searchFilterSql` (null when every type and source is on). */
+export function facetFilterSql(search: SearchFilter, t: ListingsTable = listings): SQL | null {
+  const parts: SQL[] = [];
+  if (!allTypes(search.types)) {
+    parts.push(
+      anyOf(
+        sql`coalesce(${t.propertyType}, ${DEFAULT_PROPERTY_TYPE})`,
+        search.types.map((key) => TYPE_DB[key]),
+      ),
+    );
+  }
+  if (!allSources(search.sources)) parts.push(anyOf(sql`${t.source}`, search.sources));
+  if (parts.length === 0) return null;
+  return parts.length === 1 ? parts[0] : (and(...parts) as SQL);
+}
+
 /**
  * Same rule as `matchesSearch`: CALL only with `call`, otherwise an AMOUNT min ≤ `max`; the
  * property type among `types` (null counts as `APARTMENT`) unless all are selected; the source
@@ -58,19 +74,20 @@ export function searchFilterSql(search: SearchFilter, t: ListingsTable = listing
   const amount = Number.isFinite(search.max)
     ? sql`${price} <= ${search.max}`
     : sql`${price} is not null`;
-  const parts: SQL[] = [
-    search.call ? sql`(${priceTypeSql(search.mode, t)} = 'CALL' or ${amount})` : amount,
-  ];
-  if (!allTypes(search.types)) {
-    parts.push(
-      anyOf(
-        sql`coalesce(${t.propertyType}, ${DEFAULT_PROPERTY_TYPE})`,
-        search.types.map((key) => TYPE_DB[key]),
-      ),
-    );
-  }
-  if (!allSources(search.sources)) parts.push(anyOf(sql`${t.source}`, search.sources));
-  return parts.length === 1 ? parts[0] : (and(...parts) as SQL);
+  const priceFilter = search.call
+    ? sql`(${priceTypeSql(search.mode, t)} = 'CALL' or ${amount})`
+    : amount;
+  const facets = facetFilterSql(search, t);
+  return facets === null ? priceFilter : (and(priceFilter, facets) as SQL);
+}
+
+/**
+ * Has an amount in the active mode, whatever the max (call-for-price doesn't count: the slider
+ * can't reach it). With `facetFilterSql`, tells whether a type/source selection has prices in
+ * this mode at all.
+ */
+export function pricedInModeSql(mode: PriceMode, t: ListingsTable = listings): SQL {
+  return sql`(${priceMinSql(mode, t)} is not null)`;
 }
 
 /**
@@ -115,3 +132,64 @@ export function searchOrderSql(sort: Search["sort"], mode: PriceMode): SQL[] {
     byId,
   ];
 }
+
+/**
+ * Combined range of one price column triple over the group members (`member`), or the listing's
+ * own range (`listings`) when no member has an `AMOUNT`.
+ */
+function combinedRangeSql(type: string, min: string, max: string): SQL {
+  const [mType, mMin, mMax] = [type, min, max].map((column) => sql.raw(`member.${column}`));
+  const [oType, oMin, oMax] = [type, min, max].map((column) => sql.raw(`listings.${column}`));
+  const amount = sql`${mType} = 'AMOUNT'`;
+  return sql`case when bool_or(${amount})
+    then jsonb_build_object(
+      'type', 'AMOUNT',
+      'min', min(coalesce(${mMin}, ${mMax})) filter (where ${amount}),
+      'max', max(coalesce(${mMax}, ${mMin})) filter (where ${amount}))
+    else jsonb_build_object('type', ${oType}, 'min', ${oMin}, 'max', ${oMax})
+  end`;
+}
+
+/** Members of the listing's group: its active members, plus the listing itself even if deleted. */
+const groupMembersSql = sql`member.group_id = listings.group_id
+  and (member.deleted_at is null or member.id = listings.id)`;
+
+/**
+ * The duplicate group's combined prices (`GroupPrices`), null for a standalone listing. For each
+ * of daily, monthly and short, and for each short term (1/3/6 months): the lowest min and the
+ * highest max over the members with an `AMOUNT` price; when none has one, the listing's own
+ * range (its `CALL`, `NO_DAILY_RENTAL`…, or no term at all). Filters and sorts keep using the
+ * listing's own prices. Plain SQL (unqualified outer columns, see `alternates` in `./query`).
+ */
+export const groupPricesSql = sql`(
+  select case when listings.group_id is null then null else jsonb_build_object(
+    'daily', ${combinedRangeSql("daily_type", "daily_min", "daily_max")},
+    'monthly', ${combinedRangeSql("monthly_type", "monthly_min", "monthly_max")},
+    'short', ${combinedRangeSql("short_type", "short_min", "short_max")},
+    'shortTerms', (
+      select coalesce(jsonb_object_agg(term.key, term.range), '{}'::jsonb)
+      from (
+        select k.key, case when bool_or(member.short_terms -> k.key ->> 'type' = 'AMOUNT')
+          then jsonb_build_object(
+            'type', 'AMOUNT',
+            'min', min(coalesce(
+              (member.short_terms -> k.key ->> 'min')::numeric,
+              (member.short_terms -> k.key ->> 'max')::numeric
+            )) filter (where member.short_terms -> k.key ->> 'type' = 'AMOUNT'),
+            'max', max(coalesce(
+              (member.short_terms -> k.key ->> 'max')::numeric,
+              (member.short_terms -> k.key ->> 'min')::numeric
+            )) filter (where member.short_terms -> k.key ->> 'type' = 'AMOUNT'))
+          else listings.short_terms -> k.key
+        end as range
+        from unnest(array['oneMonth', 'threeMonth', 'sixMonth']) as k(key)
+        cross join listings as member
+        where ${groupMembersSql}
+        group by k.key
+      ) as term
+      where term.range is not null
+    )
+  ) end
+  from listings as member
+  where ${groupMembersSql}
+)`;

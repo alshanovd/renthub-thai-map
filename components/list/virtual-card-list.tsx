@@ -1,7 +1,15 @@
 "use client";
 
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import { Spinner } from "@/components/ui-ext/spinner";
 import type { PriceMode } from "@/lib/listings/types";
@@ -34,7 +42,8 @@ type VirtualCardListProps = {
   onToggleFavorite?: (id: string, memberIds: readonly string[]) => void;
   /** Loading text when there's nothing to show yet; null when loaded. */
   loading: string | null;
-  empty: string;
+  /** Shown when the list is loaded and empty (text, possibly with an action). */
+  empty: ReactNode;
   /** The list is in its final state for a `?id=` deep link (see `useScrollToSelected`). */
   listReady: boolean;
   /** More pages exist (No location tab): a last row asks for them when it's rendered. */
@@ -149,13 +158,13 @@ export function VirtualCardList({
                     className="grid gap-x-1 px-2"
                     style={{ gridTemplateColumns: `repeat(${String(columns)}, minmax(0, 1fr))` }}
                   >
-                    {row.map(({ id, pin, outsideView }) => (
+                    {row.map(({ id, pin, kept }) => (
                       <ListingCard
                         key={id}
                         id={id}
                         pin={pin}
                         mode={mode}
-                        outsideView={outsideView}
+                        kept={kept}
                         favorite={favoriteSet.has(id)}
                         markNoLocation={markNoLocation}
                         onToggleFavorite={onToggleFavorite}
@@ -174,9 +183,9 @@ export function VirtualCardList({
   );
 }
 
-function ListStatus({ loading, empty }: { loading: string | null; empty: string }) {
+function ListStatus({ loading, empty }: { loading: string | null; empty: ReactNode }) {
   if (loading === null) {
-    return <p className="p-6 text-center text-sm text-muted-foreground">{empty}</p>;
+    return <div className="p-6 text-center text-sm text-muted-foreground">{empty}</div>;
   }
   return (
     <div

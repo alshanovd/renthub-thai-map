@@ -66,6 +66,23 @@ export const allTypes = (types: readonly string[]): boolean =>
 export const allSources = (sources: readonly string[]): boolean =>
   LISTING_SOURCES.every((source) => sources.includes(source));
 
+/**
+ * The type filter's click rule, the same on desktop (dropdown) and mobile (chips). With every
+ * type on ("All types", no filter) no single type shows as picked, and picking one shows only
+ * that type. After that, a pick adds or removes its type; removing the last one, or adding the
+ * last missing one, goes back to all types.
+ */
+export function toggleType(types: readonly TypeKey[], key: TypeKey): TypeKey[] {
+  if (allTypes(types)) return [key];
+  return normalizeTypes(
+    types.includes(key) ? types.filter((type) => type !== key) : [...types, key],
+  );
+}
+
+/** True when `key` shows as picked in the type filter (never while all types are on). */
+export const typePicked = (types: readonly TypeKey[], key: TypeKey): boolean =>
+  !allTypes(types) && types.includes(key);
+
 export const SOURCE_LABELS: Record<ListingSource, string> = {
   renthub: "renthub",
   propertyhub: "propertyhub",

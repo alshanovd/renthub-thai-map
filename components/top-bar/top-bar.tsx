@@ -1,9 +1,8 @@
 "use client";
 
-import { useQueryClient } from "@tanstack/react-query";
 import { cn } from "cn";
 import { ChevronDown, SlidersHorizontal } from "lucide-react";
-import { useId, useRef, useState } from "react";
+import { type ReactNode, useId, useRef, useState } from "react";
 
 import { Logo } from "@/components/logo";
 import { Button } from "@/components/ui/button";
@@ -41,22 +40,17 @@ import {
   allTypes,
   LISTING_SOURCES,
   type ListingSource,
-  normalizeTypes,
   SOURCE_LABELS,
+  toggleType,
   TYPE_KEYS,
   TYPE_LABELS,
+  type TypeKey,
+  typePicked,
 } from "@/lib/listings/facets";
-import { DEFAULT_SEARCH, matchesSearch, type Search, type SortOrder } from "@/lib/listings/filter";
+import { DEFAULT_SEARCH, type Search, type SortOrder } from "@/lib/listings/filter";
 import type { PriceMode } from "@/lib/listings/types";
-import { cachedCard } from "@/lib/queries";
-import {
-  isDefaultSearch,
-  PRICE_MODES,
-  PRICE_RANGE,
-  SORT_ORDERS,
-  useAppliedSearch,
-} from "@/lib/search-params";
-import { useMapUi } from "@/lib/store";
+import { isDefaultSearch, PRICE_MODES, PRICE_RANGE, SORT_ORDERS } from "@/lib/search-params";
+import { useApplySearch } from "@/lib/use-apply-search";
 
 import { StatusText } from "./status-text";
 
@@ -66,7 +60,10 @@ const SORT_LABELS: Record<SortOrder, string> = {
   updated: "Recently updated",
 };
 
-/** Toggle labels: full from `md`, short on phones (the toggle shares the bar with the logo). */
+/**
+ * Toggle labels: full from `2xl`, short below (on phones the toggle shares the bar with the
+ * logo; from `md` to `2xl` with every desktop control).
+ */
 const MODE_LABELS: Record<PriceMode, { full: string; short: string }> = {
   day: { full: "Per day", short: "Day" },
   month: { full: "Per month", short: "Month" },
@@ -115,30 +112,18 @@ function typesLabel(types: Search["types"]): string {
  * lives in the URL.
  *
  * Under `md` the bar collapses (CSS) to the logo, the mode toggle and a "Filters" button that
- * opens a drawer with the same slider, switch, type and source filters and sort.
+ * opens a drawer with the same slider, switch, type and source filters and sort. From `md` to
+ * `2xl` the desktop bar is compact (short labels, no wordmark, narrower slider and gaps), and
+ * the status block on the right shrinks and truncates rather than overlap the controls.
  */
 export function TopBar() {
-  const [applied, setApplied] = useAppliedSearch();
-  const queryClient = useQueryClient();
+  // `apply` keeps the selection only if it still passes the new filter.
+  const { applied, setApplied, apply, switchMode } = useApplySearch();
   const callId = useId();
   const drawerCallId = useId();
 
-  /**
-   * Applies a search; keeps the selection only if it still passes the new filter, judged on its
-   * cached card. A selection whose card isn't loaded yet is kept.
-   */
-  const apply = (next: Search) => {
-    setApplied(next);
-    const { selectedId, select } = useMapUi.getState();
-    if (selectedId === null) return;
-    const listing = cachedCard(queryClient, selectedId);
-    if (listing === undefined) return;
-    if (listing === null || listing.deleted || !matchesSearch(listing, next)) select(null, null);
-  };
-
   const onModeChange = (value: string) => {
-    if (!isMode(value) || value === applied.mode) return;
-    apply({ ...applied, mode: value, max: PRICE_RANGE[value].default });
+    if (isMode(value)) switchMode(value);
   };
 
   const resetButton = (className?: string) =>
@@ -149,8 +134,8 @@ export function TopBar() {
     );
 
   return (
-    <header className="flex h-14 shrink-0 items-center gap-2 border-b px-3 md:gap-4 md:px-4">
-      <Logo className="md:mr-2" />
+    <header className="flex h-14 shrink-0 items-center gap-2 border-b px-3 md:px-4 2xl:gap-4">
+      <Logo className="2xl:mr-2" />
 
       <ToggleGroup
         type="single"
@@ -164,13 +149,13 @@ export function TopBar() {
       >
         {PRICE_MODES.map((mode) => (
           <ToggleGroupItem key={mode} value={mode} className="px-3 max-md:px-2.5">
-            <span className="md:hidden">{MODE_LABELS[mode].short}</span>
-            <span className="max-md:hidden">{MODE_LABELS[mode].full}</span>
+            <span className="2xl:hidden">{MODE_LABELS[mode].short}</span>
+            <span className="max-2xl:hidden">{MODE_LABELS[mode].full}</span>
           </ToggleGroupItem>
         ))}
       </ToggleGroup>
 
-      <MaxSlider applied={applied} apply={apply} className="w-40 max-md:hidden" />
+      <MaxSlider applied={applied} apply={apply} className="w-32 max-md:hidden 2xl:w-40" />
 
       <CallSwitch id={callId} applied={applied} apply={apply} className="max-md:hidden" />
 
@@ -300,91 +285,129 @@ function CallSwitch({ id, applied, apply, className }: ControlProps & { id: stri
         onCheckedChange={(call) => apply({ ...applied, call })}
       />
       <label htmlFor={id} className="text-sm whitespace-nowrap">
-        Include call-for-price
+        <span className="md:max-2xl:hidden">Include call-for-price</span>
+        <span className="hidden md:max-2xl:inline">Call for price</span>
       </label>
     </div>
   );
 }
 
-/** Applies a type selection; unchecking the last type is ignored (an empty filter shows nothing). */
-const applyTypes = (applied: Search, apply: (search: Search) => void, values: string[]) => {
-  const picked = TYPE_KEYS.filter((key) => values.includes(key));
-  if (picked.length > 0) apply({ ...applied, types: normalizeTypes(picked) });
-};
-
-/** Desktop: a "Type" dropdown with a checkbox per property type (stays open while toggling). */
+/**
+ * Desktop: a "Type" dropdown (stays open while picking). Click rule (`toggleType`, shared with
+ * the mobile chips): with all types on, no type is checked and clicking one shows only it;
+ * then clicks add or remove types, and unchecking the last one goes back to "All types". Each
+ * row also has an "only" button, shown on hover or keyboard focus, that jumps to that type alone.
+ */
 function TypeMenu({ applied, apply, className }: ControlProps) {
-  const active = !allTypes(applied.types);
+  const all = allTypes(applied.types);
+  const setTypes = (types: readonly TypeKey[]) => apply({ ...applied, types });
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button
           size="sm"
           variant="outline"
-          className={cn("shrink-0", active && "border-brand text-brand", className)}
+          className={cn("shrink-0", !all && "border-brand text-brand", className)}
           aria-label={`Property type: ${typesLabel(applied.types)}`}
         >
           {typesLabel(applied.types)}
           <ChevronDown aria-hidden />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-44">
+      <DropdownMenuContent align="start" className="w-48">
         <DropdownMenuLabel>Property type</DropdownMenuLabel>
-        {TYPE_KEYS.map((key) => {
-          const checked = applied.types.includes(key);
-          return (
-            <DropdownMenuCheckboxItem
-              key={key}
-              checked={checked}
-              disabled={checked && applied.types.length === 1}
-              onSelect={(event) => event.preventDefault()}
-              onCheckedChange={(next) =>
-                applyTypes(
-                  applied,
-                  apply,
-                  next ? [...applied.types, key] : applied.types.filter((type) => type !== key),
-                )
-              }
-            >
-              {TYPE_LABELS[key]}
-            </DropdownMenuCheckboxItem>
-          );
-        })}
-        <DropdownMenuSeparator />
-        <DropdownMenuItem
-          disabled={!active}
-          onSelect={() => apply({ ...applied, types: TYPE_KEYS })}
+        <DropdownMenuCheckboxItem
+          checked={all}
+          onSelect={(event) => event.preventDefault()}
+          onCheckedChange={() => setTypes(TYPE_KEYS)}
         >
           All types
-        </DropdownMenuItem>
+        </DropdownMenuCheckboxItem>
+        <DropdownMenuSeparator />
+        {TYPE_KEYS.map((key) => {
+          const onlyThis = applied.types.length === 1 && applied.types[0] === key;
+          return (
+            <div key={key} className="group/type flex items-center gap-0.5">
+              <DropdownMenuCheckboxItem
+                checked={typePicked(applied.types, key)}
+                className="flex-1"
+                onSelect={(event) => event.preventDefault()}
+                onCheckedChange={() => setTypes(toggleType(applied.types, key))}
+              >
+                {TYPE_LABELS[key]}
+              </DropdownMenuCheckboxItem>
+              <DropdownMenuItem
+                aria-label={`Only ${TYPE_LABELS[key]}`}
+                disabled={onlyThis}
+                className={cn(
+                  "px-1.5 text-xs font-medium text-muted-foreground opacity-0",
+                  "group-hover/type:opacity-100 group-has-data-highlighted/type:opacity-100",
+                  onlyThis && "invisible",
+                )}
+                onSelect={(event) => {
+                  event.preventDefault();
+                  setTypes([key]);
+                }}
+              >
+                only
+              </DropdownMenuItem>
+            </div>
+          );
+        })}
       </DropdownMenuContent>
     </DropdownMenu>
   );
 }
 
-/** Mobile drawer: the property types as toggle chips (at least one stays on). */
+/**
+ * Mobile drawer: "All" and one chip per property type, filled when picked and outlined when
+ * not. Same click rule as the desktop dropdown (`toggleType`): from "All", tapping a type shows
+ * only it; then taps add or remove types; removing the last one (or tapping "All") shows all.
+ */
 function TypeChips({ applied, apply }: ControlProps) {
+  const all = allTypes(applied.types);
+  const setTypes = (types: readonly TypeKey[]) => apply({ ...applied, types });
   return (
-    <ToggleGroup
-      type="multiple"
-      variant="outline"
-      size="sm"
-      spacing={1}
-      value={[...applied.types]}
-      onValueChange={(values) => applyTypes(applied, apply, values)}
-      aria-label="Property type"
-      className="flex-wrap"
-    >
+    <div role="group" aria-label="Property type" className="flex flex-wrap gap-1.5">
+      <TypeChip pressed={all} onClick={() => setTypes(TYPE_KEYS)}>
+        All
+      </TypeChip>
       {TYPE_KEYS.map((key) => (
-        <ToggleGroupItem
+        <TypeChip
           key={key}
-          value={key}
-          className="px-2.5 text-muted-foreground data-[state=on]:border-foreground/30 data-[state=on]:text-foreground"
+          pressed={typePicked(applied.types, key)}
+          onClick={() => setTypes(toggleType(applied.types, key))}
         >
           {TYPE_LABELS[key]}
-        </ToggleGroupItem>
+        </TypeChip>
       ))}
-    </ToggleGroup>
+    </div>
+  );
+}
+
+function TypeChip({
+  pressed,
+  onClick,
+  children,
+}: {
+  pressed: boolean;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <Button
+      type="button"
+      size="sm"
+      variant={pressed ? "default" : "outline"}
+      aria-pressed={pressed}
+      onClick={onClick}
+      className={cn(
+        "rounded-full px-3",
+        pressed ? "border border-transparent" : "text-muted-foreground",
+      )}
+    >
+      {children}
+    </Button>
   );
 }
 

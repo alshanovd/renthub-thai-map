@@ -26,6 +26,7 @@ function card(id: string): ListingCard {
     refreshedAt: null,
     deleted: false,
     groupId: null,
+    groupPrices: null,
     alternates: [],
     contacts: {},
   };

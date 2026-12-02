@@ -53,26 +53,32 @@ export function StatusText({ inline = false, className }: StatusTextProps) {
     <div
       className={cn(
         "flex min-w-0 text-xs leading-tight text-muted-foreground",
-        inline ? "flex-row items-center justify-between gap-2" : "flex-col items-end",
+        // In the top bar it's the only flexible item: it shrinks and truncates instead of
+        // overlapping the controls when they need the room (e.g. with Reset shown).
+        inline
+          ? "flex-row items-center justify-between gap-2"
+          : "flex-col items-end overflow-hidden",
         className,
       )}
     >
       <span
-        className="flex items-center gap-1.5 whitespace-nowrap tabular-nums"
+        className="flex max-w-full min-w-0 items-center gap-1.5 whitespace-nowrap tabular-nums"
         aria-live="polite"
         aria-busy={isFetching}
       >
-        {isFetching ? <Spinner className="size-3" label="Loading listings" /> : null}
-        {total === null
-          ? isFetching
-            ? "Loading…"
-            : ""
-          : `${bounds === null || !loaded ? "" : `${intFormat.format(inView)} in view · `}${intFormat.format(total)} total`}
+        {isFetching ? <Spinner className="size-3 shrink-0" label="Loading listings" /> : null}
+        <span className="truncate">
+          {total === null
+            ? isFetching
+              ? "Loading…"
+              : ""
+            : `${bounds === null || !loaded ? "" : `${intFormat.format(inView)} in view · `}${intFormat.format(total)} total`}
+        </span>
       </span>
       {now !== null && loaded && (
         <Tooltip>
           <TooltipTrigger asChild>
-            <span className="cursor-default whitespace-nowrap" tabIndex={0}>
+            <span className="max-w-full cursor-default truncate" tabIndex={0}>
               Updated {relativeTime(lastScrapeAt, now)}
             </span>
           </TooltipTrigger>

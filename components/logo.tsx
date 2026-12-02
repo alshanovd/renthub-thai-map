@@ -18,12 +18,15 @@ export function LogoMark({ className }: { className?: string }) {
   );
 }
 
-/** Mark plus the "Renthub Map" wordmark (the wordmark is visually hidden on phones). */
+/**
+ * Mark plus the "Renthub Map" wordmark. The wordmark is visually hidden on phones, and from
+ * `md` to `2xl` too, where the desktop top bar needs the room for its controls.
+ */
 export function Logo({ className }: { className?: string }) {
   return (
-    <span className={cn("flex items-center gap-2", className)}>
+    <span className={cn("flex shrink-0 items-center gap-2", className)}>
       <LogoMark />
-      <span className="font-semibold tracking-tight whitespace-nowrap max-sm:sr-only">
+      <span className="font-semibold tracking-tight whitespace-nowrap max-sm:sr-only md:max-2xl:sr-only">
         Renthub Map
       </span>
     </span>

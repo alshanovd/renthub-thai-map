@@ -7,7 +7,9 @@ import {
   normalizeTypes,
   propertyTypeLabel,
   TYPE_KEYS,
+  toggleType,
   typeKeyOf,
+  typePicked,
 } from "./facets";
 
 describe("property types", () => {
@@ -29,5 +31,26 @@ describe("property types", () => {
     expect(allTypes(["condo"])).toBe(false);
     expect(normalizeSources(["propertyhub", "renthub"])).toEqual(["renthub", "propertyhub"]);
     expect(allSources(["renthub"])).toBe(false);
+  });
+});
+
+describe("toggleType", () => {
+  it("picks only the clicked type when all are on", () => {
+    expect(toggleType(TYPE_KEYS, "condo")).toEqual(["condo"]);
+    expect(TYPE_KEYS.some((key) => typePicked(TYPE_KEYS, key))).toBe(false);
+  });
+
+  it("then adds or removes types, in canonical order", () => {
+    expect(toggleType(["condo"], "apartment")).toEqual(["apartment", "condo"]);
+    expect(toggleType(["apartment", "condo"], "apartment")).toEqual(["condo"]);
+    expect(typePicked(["condo"], "condo")).toBe(true);
+    expect(typePicked(["condo"], "hotel")).toBe(false);
+  });
+
+  it("goes back to all types when the last one is removed or the last missing one added", () => {
+    expect(toggleType(["condo"], "condo")).toEqual([...TYPE_KEYS]);
+    expect(toggleType(["apartment", "hotel", "condo", "house"], "business")).toEqual([
+      ...TYPE_KEYS,
+    ]);
   });
 });

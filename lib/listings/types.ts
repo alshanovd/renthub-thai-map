@@ -17,6 +17,17 @@ export type ListingAlternate = {
   contacts: ListingContacts;
 };
 
+/**
+ * A duplicate group's combined prices (see `groupPricesSql`): per mode and per short term, the
+ * lowest min and highest max over the members with an `AMOUNT`, else the listing's own range.
+ */
+export type GroupPrices = {
+  daily: PriceRange;
+  monthly: PriceRange;
+  short: PriceRange;
+  shortTerms: ShortTerms;
+};
+
 /** One listing as sent to the client. Keep it lean: it is shipped for every listing. */
 export type ListingSummary = {
   id: string;
@@ -48,6 +59,11 @@ export type ListingSummary = {
   deleted: boolean;
   /** Duplicate group: null when standalone, else the canonical member's id. */
   groupId: string | null;
+  /**
+   * The group's combined prices, shown on the card, the pin preview and the viewer; null when
+   * standalone. `daily` / `monthly` / `short` above stay the listing's own (filters, sort, pins).
+   */
+  groupPrices: GroupPrices | null;
   /** The other active members of the group (empty when standalone). */
   alternates: ListingAlternate[];
   /** Owner contacts (`{}` when none). */
@@ -91,6 +107,11 @@ export type PinsResponse = {
   total: number;
   /** Filtered listings without coordinates: the No location tab count. */
   noLocationTotal: number;
+  /**
+   * The type/source selection has listings with an amount in this mode (any max; call-for-price
+   * doesn't count). False: e.g. propertyhub has no daily prices.
+   */
+  modeHasPrices: boolean;
   /** Filtered pins inside the bbox, in the requested sort order. */
   pins: PinTuple[];
 };

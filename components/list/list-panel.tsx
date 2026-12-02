@@ -3,12 +3,14 @@
 import { RotateCw } from "lucide-react";
 import { useMemo } from "react";
 
+import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { matchesSearch } from "@/lib/listings/filter";
 import type { PriceMode } from "@/lib/listings/types";
-import { computeTabCounts, computeVisibleItems } from "@/lib/listings/visible";
-import { useNoLocation, usePins, useSelectedPin } from "@/lib/queries";
-import { useAppliedSearch } from "@/lib/search-params";
+import { computeTabCounts, computeVisibleItems, mapEmptyState } from "@/lib/listings/visible";
+import { useCard, useNoLocation, usePins, useSelectedPin } from "@/lib/queries";
 import { type ListTab, useMapUi } from "@/lib/store";
+import { useApplySearch } from "@/lib/use-apply-search";
 
 import { VirtualCardList } from "./virtual-card-list";
 
@@ -25,8 +27,7 @@ const TABS: { value: ListTab; label: string }[] = [
   { value: "nolocation", label: "No location" },
 ];
 
-const EMPTY: Record<ListTab, string> = {
-  map: "Nothing in this area. Zoom out or raise the max price.",
+const EMPTY: Record<Exclude<ListTab, "map">, string> = {
   favorites: "No favorites yet. Tap ♥ on a listing to keep it here.",
   nolocation: "Every listing that matches the search has a location.",
 };
@@ -44,9 +45,13 @@ export function ListPanel({ mode, favoriteIds, onToggleFavorite }: ListPanelProp
   const setTab = useMapUi((s) => s.setTab);
   const bounds = useMapUi((s) => s.bounds);
   const selectedId = useMapUi((s) => s.selectedId);
-  const [search] = useAppliedSearch();
+  const { applied: search, switchMode } = useApplySearch();
   const pinsState = usePins();
   const selectedPin = useSelectedPin(mode);
+  const { data: selectedCard } = useCard(selectedId);
+  // A kept selection that fails the search is labelled "Hidden by filters", not "Outside map view".
+  const selectedHidden =
+    selectedCard !== undefined && selectedCard !== null && !matchesSearch(selectedCard, search);
   const noLocation = useNoLocation(search, activeTab === "nolocation");
 
   const listReady = pinsState.loaded && !pinsState.isFetching;
@@ -63,11 +68,27 @@ export function ListPanel({ mode, favoriteIds, onToggleFavorite }: ListPanelProp
         bounds,
         selectedId,
         selectedPin,
+        selectedHidden,
         favoriteIds,
         noLocationIds,
       }),
-    [activeTab, pinsState.pins, bounds, selectedId, selectedPin, favoriteIds, noLocationIds],
+    [
+      activeTab,
+      pinsState.pins,
+      bounds,
+      selectedId,
+      selectedPin,
+      selectedHidden,
+      favoriteIds,
+      noLocationIds,
+    ],
   );
+  const mapEmpty = mapEmptyState({
+    search,
+    modeHasPrices: pinsState.modeHasPrices,
+    total: pinsState.total,
+    noLocationTotal: pinsState.noLocationTotal,
+  });
   const counts = useMemo(
     () =>
       computeTabCounts({
@@ -141,7 +162,18 @@ export function ListPanel({ mode, favoriteIds, onToggleFavorite }: ListPanelProp
               favoriteSet={favoriteSet}
               onToggleFavorite={onToggleFavorite}
               loading={loadingText(tab.value)}
-              empty={EMPTY[tab.value]}
+              empty={
+                tab.value === "map" ||
+                (tab.value === "nolocation" && pinsState.modeHasPrices === false) ? (
+                  <MapEmpty
+                    text={mapEmpty.text}
+                    switchTo={mapEmpty.switchTo}
+                    onSwitch={switchMode}
+                  />
+                ) : (
+                  EMPTY[tab.value]
+                )
+              }
               listReady={listReady}
               hasMore={tab.value === "nolocation" && noLocation.hasNextPage}
               loadingMore={noLocation.isFetchingNextPage}
@@ -151,5 +183,33 @@ export function ListPanel({ mode, favoriteIds, onToggleFavorite }: ListPanelProp
         </TabsContent>
       ))}
     </Tabs>
+  );
+}
+
+const MODE_NAMES: Record<PriceMode, string> = {
+  day: "Per day",
+  month: "Per month",
+  short: "Short contract",
+};
+
+/** The empty On map tab: why it's empty and, when the mode is the reason, a mode switch. */
+function MapEmpty({
+  text,
+  switchTo,
+  onSwitch,
+}: {
+  text: string;
+  switchTo: PriceMode | null;
+  onSwitch: (mode: PriceMode) => void;
+}) {
+  return (
+    <div className="flex flex-col items-center gap-3">
+      <p>{text}</p>
+      {switchTo ? (
+        <Button size="sm" variant="outline" onClick={() => onSwitch(switchTo)}>
+          Switch to {MODE_NAMES[switchTo]}
+        </Button>
+      ) : null}
+    </div>
   );
 }

@@ -49,6 +49,8 @@ function rng(seed: number) {
   };
 }
 
+const noPrice = (type: string): Price => ({ type, min: null, max: null });
+
 function fixtureRows(): (typeof schema.listings.$inferInsert)[] {
   const random = rng(42);
   const pick = <T>(items: readonly T[]): T => items[Math.floor(random() * items.length)];
@@ -86,17 +88,19 @@ function fixtureRows(): (typeof schema.listings.$inferInsert)[] {
       name: `Listing ${id}`,
       lat: located ? 18.7 + random() * 0.2 : null,
       lng: located ? 98.9 + random() * 0.2 : null,
-      dailyType: daily.type,
-      dailyMin: daily.min,
-      dailyMax: daily.max,
+      // Like the real data, propertyhub has no daily prices.
+      dailyType: propertyhub ? "NO_DAILY_RENTAL" : daily.type,
+      dailyMin: propertyhub ? null : daily.min,
+      dailyMax: propertyhub ? null : daily.max,
       monthlyType: monthly.type,
       monthlyMin: monthly.min,
       monthlyMax: monthly.max,
       shortType: short.type,
       shortMin: short.min,
       shortMax: short.max,
-      shortTerms:
-        short.type === "AMOUNT" ? { sixMonth: short, oneMonth: { ...short, min: short.max } } : {},
+      shortTerms: (short.type === "AMOUNT"
+        ? { sixMonth: short, oneMonth: { ...short, min: short.max } }
+        : {}) as schema.ShortTerms,
       pictures: [{ path: `/listing_picture/${id}.jpg`, caption: null }],
       renthubRefreshedAt: refreshed === null ? null : new Date(refreshed),
       detailFetchedAt: new Date("2026-10-12T00:00:00Z"),
@@ -148,6 +152,76 @@ function fixtureRows(): (typeof schema.listings.$inferInsert)[] {
         : { name: "Agent", lineId: "fakeline", isAgency: true },
   });
   rows.push(pair("9001", "renthub", 700), pair("ph-9001", "propertyhub", 400));
+  // A group whose members price differently (renthub daily + monthly, propertyhub monthly +
+  // short), with a soft-deleted member whose prices must be ignored; and a group without any
+  // daily AMOUNT.
+  const member = (
+    id: string,
+    groupId: string,
+    source: "renthub" | "propertyhub",
+    prices: {
+      daily: Price;
+      monthly: Price;
+      short: Price;
+      shortTerms?: schema.ShortTerms;
+      deleted?: boolean;
+    },
+  ) => ({
+    ...rows[0],
+    id,
+    source,
+    propertyType: source === "renthub" ? ("APARTMENT" as const) : ("CONDO" as const),
+    slug: `group-${id}`,
+    name: `Group ${id}`,
+    lat: 18.6,
+    lng: 98.8,
+    dailyType: prices.daily.type,
+    dailyMin: prices.daily.min,
+    dailyMax: prices.daily.max,
+    monthlyType: prices.monthly.type,
+    monthlyMin: prices.monthly.min,
+    monthlyMax: prices.monthly.max,
+    shortType: prices.short.type,
+    shortMin: prices.short.min,
+    shortMax: prices.short.max,
+    shortTerms: prices.shortTerms ?? {},
+    deletedAt: prices.deleted ? new Date("2026-10-11T00:00:00Z") : null,
+    groupId,
+  });
+  rows.push(
+    member("9100", "9100", "renthub", {
+      daily: { type: "AMOUNT", min: 755, max: 1185 },
+      monthly: { type: "AMOUNT", min: 3500, max: 6500 },
+      short: noPrice("NONE"),
+      shortTerms: { oneMonth: { type: "CALL", min: null, max: null } },
+    }),
+    member("ph-9100", "9100", "propertyhub", {
+      daily: noPrice("NO_DAILY_RENTAL"),
+      monthly: { type: "AMOUNT", min: 6500, max: null },
+      short: { type: "AMOUNT", min: 5000, max: 6000 },
+      shortTerms: {
+        oneMonth: { type: "AMOUNT", min: 6000, max: 6000 },
+        threeMonth: { type: "AMOUNT", min: 5000, max: 5500 },
+      },
+    }),
+    member("ph-9101", "9100", "propertyhub", {
+      daily: { type: "AMOUNT", min: 100, max: 100 },
+      monthly: { type: "AMOUNT", min: 1000, max: 90_000 },
+      short: { type: "AMOUNT", min: 100, max: 100 },
+      shortTerms: { sixMonth: { type: "AMOUNT", min: 100, max: 100 } },
+      deleted: true,
+    }),
+    member("9200", "9200", "renthub", {
+      daily: noPrice("CALL"),
+      monthly: noPrice("CALL"),
+      short: noPrice("NONE"),
+    }),
+    member("ph-9200", "9200", "propertyhub", {
+      daily: noPrice("NO_DAILY_RENTAL"),
+      monthly: { type: "AMOUNT", min: 7000, max: 7000 },
+      short: noPrice("NONE"),
+    }),
+  );
   return rows;
 }
 
@@ -248,7 +322,7 @@ describe("SQL filter and sort match applySearch", () => {
     }
 
     const totals = await getSearchTotals(search);
-    expect(totals).toEqual({
+    expect(totals).toMatchObject({
       total: expectedPins.length,
       noLocationTotal: expected.length - expectedPins.length,
     });
@@ -328,6 +402,146 @@ describe("duplicate groups", () => {
     expect(card.alternates).toEqual([]);
     const standalone = all.find((l) => l.groupId === null);
     expect(standalone?.alternates).toEqual([]);
+  });
+});
+
+/** JS reference of `groupPricesSql` for one mode's ranges (or one short term's). */
+function combine(own: Price | undefined, members: (Price | undefined)[]): Price | undefined {
+  const amounts = members.filter((range): range is Price => range?.type === "AMOUNT");
+  if (amounts.length === 0) return own;
+  const lows = amounts.map((r) => r.min ?? r.max).filter((v): v is number => v !== null);
+  const highs = amounts.map((r) => r.max ?? r.min).filter((v): v is number => v !== null);
+  return {
+    type: "AMOUNT",
+    min: lows.length > 0 ? Math.min(...lows) : null,
+    max: highs.length > 0 ? Math.max(...highs) : null,
+  };
+}
+
+async function cardById(id: string): Promise<ListingSummary> {
+  const [found] = await getListingCards([id]);
+  if (!found) throw new Error(`no card ${id}`);
+  return found;
+}
+
+const totalsFor = (search: Partial<Search>) => getSearchTotals({ ...DEFAULT_SEARCH, ...search });
+
+/** Propertyhub business listings, any max (none has a daily price). */
+const phBusiness = (mode: PriceMode): Search => ({
+  ...DEFAULT_SEARCH,
+  mode,
+  max: Number.POSITIVE_INFINITY,
+  types: ["business"],
+  sources: ["propertyhub"],
+});
+
+describe("group prices", () => {
+  it("combines the active members' AMOUNT prices, the same for every member", async () => {
+    const expected = {
+      daily: { type: "AMOUNT", min: 755, max: 1185 },
+      monthly: { type: "AMOUNT", min: 3500, max: 6500 },
+      short: { type: "AMOUNT", min: 5000, max: 6000 },
+      shortTerms: {
+        oneMonth: { type: "AMOUNT", min: 6000, max: 6000 },
+        threeMonth: { type: "AMOUNT", min: 5000, max: 5500 },
+      },
+    };
+    const renthub = await cardById("9100");
+    const propertyhub = await cardById("ph-9100");
+    expect(renthub.groupPrices).toEqual(expected);
+    expect(propertyhub.groupPrices).toEqual(expected);
+    // Own prices are untouched (filters and pins use them).
+    expect(propertyhub.daily).toEqual({ type: "NO_DAILY_RENTAL", min: null, max: null });
+    expect(renthub.short).toEqual({ type: "NONE", min: null, max: null });
+  });
+
+  it("keeps the listing's own type when no member has an AMOUNT", async () => {
+    const renthub = await cardById("9200");
+    const propertyhub = await cardById("ph-9200");
+    expect(renthub.groupPrices?.daily).toEqual({ type: "CALL", min: null, max: null });
+    expect(propertyhub.groupPrices?.daily).toEqual({
+      type: "NO_DAILY_RENTAL",
+      min: null,
+      max: null,
+    });
+    expect(renthub.groupPrices?.monthly).toEqual({ type: "AMOUNT", min: 7000, max: 7000 });
+    expect(renthub.groupPrices?.short).toEqual({ type: "NONE", min: null, max: null });
+    expect(renthub.groupPrices?.shortTerms).toEqual({});
+  });
+
+  it("includes a soft-deleted listing's own prices on its own card", async () => {
+    const deleted = await cardById("ph-9101");
+    expect(deleted.deleted).toBe(true);
+    expect(deleted.groupPrices?.daily).toEqual({ type: "AMOUNT", min: 100, max: 1185 });
+  });
+
+  it("is null for standalone listings", async () => {
+    const standalone = all.filter((listing) => listing.groupId === null);
+    expect(standalone.length).toBeGreaterThan(0);
+    for (const listing of standalone) expect(listing.groupPrices).toBeNull();
+  });
+
+  it("matches a JS reference on every grouped fixture listing", async () => {
+    const grouped = all.filter((listing) => listing.groupId !== null);
+    expect(grouped.length).toBeGreaterThan(10);
+    for (const listing of grouped) {
+      const members = all.filter(
+        (other) => other.groupId === listing.groupId && (!other.deleted || other.id === listing.id),
+      );
+      const terms = ["oneMonth", "threeMonth", "sixMonth"] as const;
+      const shortTerms = Object.fromEntries(
+        terms
+          .map((key) => [
+            key,
+            combine(
+              listing.shortTerms[key],
+              members.map((m) => m.shortTerms[key]),
+            ),
+          ])
+          .filter(([, range]) => range !== undefined),
+      );
+      expect(listing.groupPrices, listing.id).toEqual({
+        daily: combine(
+          listing.daily,
+          members.map((m) => m.daily),
+        ),
+        monthly: combine(
+          listing.monthly,
+          members.map((m) => m.monthly),
+        ),
+        short: combine(
+          listing.short,
+          members.map((m) => m.short),
+        ),
+        shortTerms,
+      });
+    }
+  });
+});
+
+describe("mode availability", () => {
+  it("is true when some listing of the type/source selection has an amount in the mode", async () => {
+    for (const search of searches) {
+      const { modeHasPrices } = await getSearchTotals(search);
+      // An amount in the mode = matches with no max and without call-for-price.
+      const expected = active.some((l) => matchesSearch(l, { ...search, max: INF, call: false }));
+      expect(modeHasPrices, label(search)).toBe(expected);
+    }
+  });
+
+  it("ignores the max price and the call switch", async () => {
+    const low = await totalsFor({ max: 100, call: false });
+    expect(low.modeHasPrices).toBe(true);
+    expect(low.total).toBeLessThan((await totalsFor({ max: INF })).total);
+  });
+
+  it("is false for propertyhub business in day mode, true per month", async () => {
+    expect(await getSearchTotals(phBusiness("day"))).toEqual({
+      total: 0,
+      noLocationTotal: 0,
+      modeHasPrices: false,
+    });
+    expect((await getSearchTotals(phBusiness("month"))).modeHasPrices).toBe(true);
   });
 });
 

@@ -2,12 +2,15 @@ import { describe, expect, it } from "vitest";
 
 import type { Bounds } from "@/lib/store";
 
+import { DEFAULT_SEARCH } from "./filter";
+
 import type { Pin } from "./types";
 import {
   chunkRows,
   computeTabCounts,
   computeVisibleItems,
   listColumns,
+  mapEmptyState,
   pinsInView,
   rowIndexOf,
   type VisibleInput,
@@ -36,7 +39,9 @@ const base: VisibleInput = {
 };
 
 const ids = (input: Partial<VisibleInput>) =>
-  computeVisibleItems({ ...base, ...input }).map((v) => `${v.id}${v.outsideView ? "*" : ""}`);
+  computeVisibleItems({ ...base, ...input }).map(
+    (v) => `${v.id}${v.kept === "outside" ? "*" : v.kept === "filtered" ? "!" : ""}`,
+  );
 
 describe("computeVisibleItems: map tab", () => {
   it("keeps only pins inside the actual bounds, in the server's order", () => {
@@ -64,6 +69,41 @@ describe("computeVisibleItems: map tab", () => {
     const expensive = pin("expensive", { lat: 18.95, price: 5000 });
     expect(ids({ selectedId: "expensive", selectedPin: expensive })).toEqual([
       "expensive*",
+      "cheap",
+      "pricey",
+      "call",
+    ]);
+  });
+
+  it("marks a kept selection that fails the search as hidden by filters", () => {
+    const expensive = pin("expensive", { lat: 18.95, price: 5000 });
+    expect(ids({ selectedId: "expensive", selectedPin: expensive, selectedHidden: true })).toEqual([
+      "expensive!",
+      "cheap",
+      "pricey",
+      "call",
+    ]);
+    // Inside the view but filtered out: still hidden by filters, not "outside".
+    const inside = pin("inside", { price: 5000 });
+    expect(ids({ selectedId: "inside", selectedPin: inside, selectedHidden: true })).toEqual([
+      "inside!",
+      "cheap",
+      "pricey",
+      "call",
+    ]);
+    // Among the loaded pins it passes the search, whatever a stale flag says.
+    expect(ids({ selectedId: "out", selectedHidden: true })).toEqual([
+      "out*",
+      "cheap",
+      "pricey",
+      "call",
+    ]);
+  });
+
+  it("keeps a matching selection inside the view without a badge (drawn as a group mate)", () => {
+    const member = pin("member", { price: 6500 });
+    expect(ids({ selectedId: "member", selectedPin: member })).toEqual([
+      "member",
       "cheap",
       "pricey",
       "call",
@@ -143,11 +183,56 @@ describe("list rows", () => {
   });
 
   it("finds the row of an id", () => {
-    const items = ["a", "b", "c", "d", "e"].map((id) => ({ id, outsideView: false, pin: null }));
+    const items = ["a", "b", "c", "d", "e"].map((id) => ({ id, kept: null, pin: null }));
     expect(rowIndexOf(items, "a", 2)).toBe(0);
     expect(rowIndexOf(items, "d", 2)).toBe(1);
     expect(rowIndexOf(items, "e", 2)).toBe(2);
     expect(rowIndexOf(items, "e", 1)).toBe(4);
     expect(rowIndexOf(items, "zz", 2)).toBe(-1);
+  });
+});
+
+const state = (input: Partial<Parameters<typeof mapEmptyState>[0]>) =>
+  mapEmptyState({
+    search: DEFAULT_SEARCH,
+    modeHasPrices: true,
+    total: 10,
+    noLocationTotal: 0,
+    ...input,
+  });
+
+describe("mapEmptyState", () => {
+  it("offers Per month when the selection has nothing priced in this mode", () => {
+    expect(
+      state({ search: { ...DEFAULT_SEARCH, sources: ["propertyhub"] }, modeHasPrices: false }),
+    ).toEqual({ text: "No propertyhub listing has a daily price.", switchTo: "month" });
+    expect(
+      state({
+        search: { ...DEFAULT_SEARCH, mode: "short", types: ["condo", "house"] },
+        modeHasPrices: false,
+      }),
+    ).toEqual({ text: "No condo/house listing has a short-contract price.", switchTo: "month" });
+    expect(
+      state({
+        search: { ...DEFAULT_SEARCH, mode: "month", types: ["business"], sources: ["renthub"] },
+        modeHasPrices: false,
+      }),
+    ).toEqual({ text: "No renthub business listing has a monthly price.", switchTo: null });
+  });
+
+  it("says when nothing on the whole map matches", () => {
+    expect(state({ total: 0 })).toEqual({
+      text: "Nothing on the map matches the filters. Raise the max price.",
+      switchTo: null,
+    });
+    expect(state({ total: 0, noLocationTotal: 3 }).text).toContain(
+      "3 without a location are in the No location tab.",
+    );
+  });
+
+  it("otherwise blames the area (also while totals are unknown)", () => {
+    const area = { text: "Nothing in this area. Zoom out or raise the max price.", switchTo: null };
+    expect(state({})).toEqual(area);
+    expect(state({ modeHasPrices: null, total: null, noLocationTotal: null })).toEqual(area);
   });
 });

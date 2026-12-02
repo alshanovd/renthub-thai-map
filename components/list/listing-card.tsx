@@ -6,6 +6,7 @@ import { memo, type MouseEvent, useCallback } from "react";
 import { Spinner } from "@/components/ui-ext/spinner";
 import { formatPinPrice } from "@/lib/listings/format";
 import type { ListingSummary, Pin, PriceMode } from "@/lib/listings/types";
+import { KEPT_LABELS, type KeptReason } from "@/lib/listings/visible";
 import { useCard } from "@/lib/queries";
 import { useMapUi } from "@/lib/store";
 import { cn } from "@/lib/utils";
@@ -24,8 +25,8 @@ type ListingCardProps = {
   /** The listing's pin when known: its price is shown while the card data loads. */
   pin: Pin | null;
   mode: PriceMode;
-  /** The selected listing, kept in the list although it's outside the map view. */
-  outsideView: boolean;
+  /** Set on the selected listing kept in the list although it's outside the view or filtered out. */
+  kept: KeptReason | null;
   favorite: boolean;
   /** Show a "No location" chip on a listing without coordinates (Favorites tab). */
   markNoLocation?: boolean;
@@ -52,7 +53,7 @@ function ListingCardImpl({
   id,
   pin,
   mode,
-  outsideView,
+  kept,
   favorite,
   markNoLocation = false,
   onToggleFavorite,
@@ -63,7 +64,7 @@ function ListingCardImpl({
       <LoadedCard
         listing={data}
         mode={mode}
-        outsideView={outsideView}
+        kept={kept}
         favorite={favorite}
         noLocation={markNoLocation && (data.lat === null || data.lng === null)}
         onToggleFavorite={onToggleFavorite}
@@ -74,7 +75,7 @@ function ListingCardImpl({
     return <CardError id={id} onRetry={() => void refetch()} />;
   }
   if (isPending || isFetching) {
-    return <CardSkeleton id={id} pin={pin} mode={mode} outsideView={outsideView} />;
+    return <CardSkeleton id={id} pin={pin} mode={mode} kept={kept} />;
   }
   return null;
 }
@@ -82,7 +83,7 @@ function ListingCardImpl({
 function LoadedCard({
   listing,
   mode,
-  outsideView,
+  kept,
   favorite,
   noLocation,
   onToggleFavorite,
@@ -140,9 +141,9 @@ function LoadedCard({
             aria-hidden
           />
         </button>
-        {listing.deleted || outsideView ? (
+        {listing.deleted || kept ? (
           <span className="pointer-events-none absolute top-1.5 left-1.5 z-10 rounded-full bg-neutral-900/80 px-2 py-0.5 text-[10px] font-medium text-white">
-            {listing.deleted ? "No longer listed" : "Outside map view"}
+            {listing.deleted ? "No longer listed" : kept ? KEPT_LABELS[kept] : null}
           </span>
         ) : null}
       </div>
@@ -182,12 +183,12 @@ function CardSkeleton({
   id,
   pin,
   mode,
-  outsideView,
+  kept,
 }: {
   id: string;
   pin: Pin | null;
   mode: PriceMode;
-  outsideView: boolean;
+  kept: KeptReason | null;
 }) {
   const select = useMapUi((s) => s.select);
   const selected = useMapUi((s) => s.selectedId === id);
@@ -206,9 +207,9 @@ function CardSkeleton({
       <div className="relative flex aspect-[4/3] w-full items-center justify-center overflow-hidden rounded-lg bg-muted">
         <div className="absolute inset-0 animate-pulse bg-neutral-200/60 motion-reduce:animate-none" />
         <Spinner className="size-5 text-neutral-500" label="Loading listing" />
-        {outsideView ? (
+        {kept ? (
           <span className="pointer-events-none absolute top-1.5 left-1.5 z-10 rounded-full bg-neutral-900/80 px-2 py-0.5 text-[10px] font-medium text-white">
-            Outside map view
+            {KEPT_LABELS[kept]}
           </span>
         ) : null}
       </div>

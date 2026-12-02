@@ -55,6 +55,8 @@ export async function fetchPins(
     lastScrapeAt: body.lastScrapeAt,
     total: body.total,
     noLocationTotal: body.noLocationTotal,
+    // Absent in responses cached before the field existed: assume the mode has listings.
+    modeHasPrices: body.modeHasPrices !== false,
     pins: body.pins.map(([id, lat, lng, price, kind]): Pin => ({
       id,
       lat,

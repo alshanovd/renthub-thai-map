@@ -9,9 +9,11 @@ import type { Bounds } from "@/lib/store";
 import {
   activeSql,
   bboxSql,
+  facetFilterSql,
   hasLocationSql,
   noLocationSql,
   priceMinSql,
+  pricedInModeSql,
   priceTypeSql,
   representativeSql,
   searchFilterSql,
@@ -73,21 +75,37 @@ export async function getPins(bbox: Bounds, search: Search): Promise<PinTuple[]>
   ]);
 }
 
-/** Counts of filtered active listings with and without coordinates (whole DB). */
+/**
+ * Counts of filtered active listings with and without coordinates (whole DB), and whether the
+ * type/source selection has any active listing with an amount in the search's mode at all
+ * (whatever the max price): false explains an empty result by the mode.
+ */
 export async function getSearchTotals(
   search: Search,
-): Promise<{ total: number; noLocationTotal: number }> {
+): Promise<{ total: number; noLocationTotal: number; modeHasPrices: boolean }> {
   "use cache";
   cacheTag(LISTINGS_TAG);
   cacheLife("days");
-  const [row] = await getDb()
-    .select({
-      total: sql<number>`count(*) filter (where ${hasLocationSql})::int`,
-      noLocationTotal: sql<number>`count(*) filter (where ${noLocationSql})::int`,
-    })
-    .from(listings)
-    .where(and(...matchingSql(search)));
-  return { total: Number(row?.total ?? 0), noLocationTotal: Number(row?.noLocationTotal ?? 0) };
+  const db = getDb();
+  const [[row], [priced]] = await Promise.all([
+    db
+      .select({
+        total: sql<number>`count(*) filter (where ${hasLocationSql})::int`,
+        noLocationTotal: sql<number>`count(*) filter (where ${noLocationSql})::int`,
+      })
+      .from(listings)
+      .where(and(...matchingSql(search))),
+    db
+      .select({ one: sql<number>`1` })
+      .from(listings)
+      .where(and(activeSql, pricedInModeSql(search.mode), facetFilterSql(search) ?? undefined))
+      .limit(1),
+  ]);
+  return {
+    total: Number(row?.total ?? 0),
+    noLocationTotal: Number(row?.noLocationTotal ?? 0),
+    modeHasPrices: priced !== undefined,
+  };
 }
 
 async function getCardsCached(sortedIds: readonly string[]): Promise<ListingCard[]> {

@@ -2,7 +2,9 @@ import { and, eq, max, or, sql } from "drizzle-orm";
 
 import { type Db, schema } from "@/lib/db/client";
 
+import { groupPricesSql } from "./api-sql";
 import type {
+  GroupPrices,
   ListingAlternate,
   ListingContacts,
   ListingSource,
@@ -43,6 +45,7 @@ export const summaryColumns = {
   renthubRefreshedAt: listings.renthubRefreshedAt,
   deletedAt: listings.deletedAt,
   groupId: listings.groupId,
+  groupPrices: sql<GroupPrices | null>`${groupPricesSql}`,
   contacts: listings.contacts,
   /**
    * The other active members of the listing's duplicate group, by id. Written as plain SQL:
@@ -88,6 +91,7 @@ export type SummaryRow = {
   renthubRefreshedAt: Date | string | null;
   deletedAt: Date | string | null;
   groupId: string | null;
+  groupPrices: GroupPrices | null;
   contacts: ListingContacts | null;
   alternates: ListingAlternate[] | null;
 };
@@ -129,6 +133,7 @@ export function toListingSummary(row: SummaryRow): ListingSummary {
     refreshedAt: toIso(row.renthubRefreshedAt),
     deleted: row.deletedAt !== null,
     groupId: row.groupId,
+    groupPrices: row.groupPrices ?? null,
     alternates: Array.isArray(row.alternates)
       ? row.alternates.map((alt) => ({ ...alt, contacts: alt.contacts ?? {} }))
       : [],
