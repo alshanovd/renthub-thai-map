@@ -92,6 +92,8 @@ const item = (id: string, updatedAt: Date | null = T1, extra: Partial<SearchItem
 });
 
 /** A stored row as a previous run left it. */
+const hoursAgo = (h: number) => new Date(Date.now() - h * 60 * 60 * 1000);
+
 const stored = (id: string, overrides: Partial<ListingRow> = {}): ListingRow => ({
   id,
   slug: `slug-${id}`,
@@ -334,7 +336,6 @@ describe("runRefresh", () => {
   });
 
   it("keeps a listing missing from search results until it has been unseen for the grace period", async () => {
-    const hoursAgo = (h: number) => new Date(Date.now() - h * 60 * 60 * 1000);
     await db
       .insert(listings)
       .values([
