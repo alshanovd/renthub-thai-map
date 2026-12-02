@@ -12,7 +12,12 @@ import { getDb, type Db } from "@/lib/db/client";
 import type { ResponseCache } from "./cache";
 import { assignDuplicateGroups, type DuplicateGroupsResult } from "./dedupe";
 import { createHostLimiters } from "./http";
-import { createPersistence, type Persistence, type StoredListingState } from "./persist";
+import {
+  createPersistence,
+  missingCutoff,
+  type Persistence,
+  type StoredListingState,
+} from "./persist";
 import { collectSearches, fetchListings, type ListedItem } from "./pipeline";
 import { errorMessage } from "./shared/next-site";
 import { SOURCES } from "./sources";
@@ -280,7 +285,11 @@ async function refreshSource(
 
   // 6. Missing listings, only when every search of this source completed.
   if (keys.every((key) => collected.completeSearches.includes(key))) {
-    out.softDeleted += await persistence.softDeleteMissing(runStartedAt, definition.name, keys);
+    out.softDeleted += await persistence.softDeleteMissing(
+      missingCutoff(runStartedAt),
+      definition.name,
+      keys,
+    );
   }
 }
 

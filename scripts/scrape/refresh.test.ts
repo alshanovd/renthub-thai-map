@@ -333,18 +333,43 @@ describe("runRefresh", () => {
     expect(await get("ph-seen")).toMatchObject({ source: "propertyhub", deletedAt: null });
   });
 
-  it("updates contacts from search results only where they changed", async () => {
+  it("keeps a listing missing from search results until it has been unseen for the grace period", async () => {
+    const hoursAgo = (h: number) => new Date(Date.now() - h * 60 * 60 * 1000);
     await db
       .insert(listings)
       .values([
-        stored("ph-1", { source: "propertyhub", contacts: { name: "Old" } }),
-        stored("ph-2", { source: "propertyhub", contacts: { name: "Same" } }),
+        stored("seen-12h-ago", { lastSeenAt: hoursAgo(12) }),
+        stored("seen-48h-ago", { lastSeenAt: hoursAgo(48) }),
       ]);
+    const source = fakeSource("renthub", {
+      daily: [[item("other")]],
+      monthly: [[]],
+      short: [[]],
+    });
+
+    const summary = done(await refresh([source]));
+
+    expect(summary.softDeleted).toBe(1);
+    expect((await get("seen-12h-ago"))?.deletedAt).toBeNull();
+    expect((await get("seen-48h-ago"))?.deletedAt).not.toBeNull();
+  });
+
+  it("merges contacts from search results only where they changed", async () => {
+    await db.insert(listings).values([
+      stored("ph-1", { source: "propertyhub", contacts: { name: "Old" } }),
+      stored("ph-2", { source: "propertyhub", contacts: { name: "Same" } }),
+      stored("ph-3", {
+        source: "propertyhub",
+        contacts: { name: "Wa", phones: ["0800000000"], whatsapp: "66800000000" },
+      }),
+    ]);
     const source = fakeSource("propertyhub", {
       "ph-condo": [
         [
           item("ph-1", T1, { contacts: { name: "New", phones: ["0812345678"] } }),
           item("ph-2", T1, { contacts: { name: "Same" } }),
+          // Search results carry no WhatsApp: the stored one must survive.
+          item("ph-3", T1, { contacts: { name: "Wa", phones: ["0800000000"] } }),
         ],
       ],
     });
@@ -355,6 +380,11 @@ describe("runRefresh", () => {
     expect(source.fetched).toEqual([]);
     expect((await get("ph-1"))?.contacts).toEqual({ name: "New", phones: ["0812345678"] });
     expect((await get("ph-2"))?.contacts).toEqual({ name: "Same" });
+    expect((await get("ph-3"))?.contacts).toEqual({
+      name: "Wa",
+      phones: ["0800000000"],
+      whatsapp: "66800000000",
+    });
   });
 
   it("returns busy while another run is running, and retires a stale one", async () => {

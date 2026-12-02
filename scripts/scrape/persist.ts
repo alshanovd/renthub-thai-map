@@ -87,6 +87,18 @@ function upsertSet(scope: readonly string[]): Record<string, SQL> {
  * whose every current search was covered by the run (`source_searches <@ searchKeys`), so a run
  * of some searches never deletes a listing that may still be in another one.
  */
+/**
+ * How long a listing may be absent from complete search results before it is soft-deleted.
+ * propertyhub sorts results by "recently refreshed", so ads shift between pages while we page
+ * through them and a few are missed on any single run. Listings whose own page says they are
+ * gone are still deleted at once.
+ */
+export const MISSING_GRACE_MS = 36 * 60 * 60 * 1000;
+
+/** `last_seen_at` cutoff for `softDeleteMissing`: not seen in this run nor the previous ~day. */
+export const missingCutoff = (runStartedAt: Date): Date =>
+  new Date(runStartedAt.getTime() - MISSING_GRACE_MS);
+
 export function softDeleteMissingWhere(
   runStartedAt: Date,
   source: ListingSource,
@@ -336,10 +348,15 @@ export function createPersistence(db: Db = getDb()) {
       const batch = JSON.stringify(items.slice(i, i + ID_CHUNK_SIZE));
       const result = await db
         .update(listings)
-        .set({ contacts: sql`v.contacts` })
+        // Merge, don't replace: search results carry fewer fields than detail pages
+        // (propertyhub search items have no WhatsApp/e-mail), so keys they lack are kept.
+        .set({ contacts: sql`${listings.contacts} || v.contacts` })
         .from(sql`jsonb_to_recordset(${batch}::jsonb) as v(id text, contacts jsonb)`)
         .where(
-          and(eq(listings.id, sql`v.id`), sql`${listings.contacts} is distinct from v.contacts`),
+          and(
+            eq(listings.id, sql`v.id`),
+            sql`${listings.contacts} || v.contacts is distinct from ${listings.contacts}`,
+          ),
         )
         .returning({ id: listings.id });
       updated += result.length;

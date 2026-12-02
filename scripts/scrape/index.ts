@@ -18,7 +18,7 @@ import {
   type CollectSearchesResult,
   type FetchListingsResult,
 } from "./pipeline";
-import { createPersistence, type Persistence, type RunStats } from "./persist";
+import { createPersistence, missingCutoff, type Persistence, type RunStats } from "./persist";
 import { describeError, formatRefreshSummary, runRefresh } from "./refresh";
 import { contactsSummary } from "./shared/contacts";
 import { errorMessage } from "./shared/next-site";
@@ -254,7 +254,11 @@ export async function scrapeSource(plan: SourcePlan, ctx: RunContext): Promise<S
       details.failed.length === 0 &&
       collected.completeSearches.length === searchKeys.length;
     if (complete) {
-      softDeleted = await db.softDeleteMissing(runStartedAt, plan.source.name, searchKeys);
+      softDeleted = await db.softDeleteMissing(
+        missingCutoff(runStartedAt),
+        plan.source.name,
+        searchKeys,
+      );
     }
   }
   return {
