@@ -2,7 +2,7 @@
  * The contract every scraped site implements. The full scrape (`index.ts` via `pipeline.ts`) and
  * the incremental refresh drive any source through it without knowing the site.
  */
-import type { ListingSource, NewListing } from "@/lib/db/schema";
+import type { ListingContacts, ListingSource, NewListing } from "@/lib/db/schema";
 
 import type { ResponseCache } from "../cache";
 import type { HostLimiters, Limiter, Sleep } from "../http";
@@ -22,6 +22,11 @@ export interface SearchItem {
   slug: string;
   /** The source's `updatedAt` from the search result (compared with `renthub_updated_at`). */
   updatedAt: Date | null;
+  /**
+   * Owner contacts when the search result carries them (propertyhub), so a refresh can update
+   * `listings.contacts` without fetching the detail page.
+   */
+  contacts?: ListingContacts;
 }
 
 export interface SearchPageResult<Item extends SearchItem = SearchItem> {

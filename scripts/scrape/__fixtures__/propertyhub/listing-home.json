@@ -1,0 +1,230 @@
+{
+  "pageProps": {
+    "listing": {
+      "id": 6480699,
+      "slug": "central-chiangmai-3-7km-beautiful-like-new-2story-detached-house-900m-nakornpayap-inter-sch-likhi--aab10930",
+      "title": "\t\t\tCentral Chiangmai 3.7km. Beautiful like-new 2story detached house 900m. Nakornpayap Inter Sch  Likhi          ",
+      "propertyType": "HOME",
+      "postType": "FOR_RENT_TRIAL",
+      "displayStatus": "ONLINE",
+      "location": {
+        "lat": 18.8556112,
+        "lng": 99.0004683
+      },
+      "address": "Muang Chiang Mai Chiang Mai",
+      "detail": "<p>    Central Chiangmai 3.7km. Beautiful like-new 2story detached house 900m. Nakornpayap Inter Sch Likhit Cheewan 500m. Intersection. 4bed 3bath 60sq.wa.  plot w</p><p>Call 081-234-5678, LINE: test-line-id, mail owner@example.com</p>",
+      "languages": {
+        "en": "central-chiangmai-3-7km-beautiful-like-new-2story-detached-house-900m-nakornpayap-inter-sch-likhi--aab10930",
+        "th": "261007vvchuagwn-ให้เช่า-บ้าน-เซ็นทรัล-เชียงใหม่-3-7กม-รร-นานาชาตินครพายัพ-900-ม-บ้าน2ชั้น-แยกลิขิตชีวัน-500-ม-4นอน-3-น้ำ"
+      },
+      "project": null,
+      "nearbyZones": {
+        "AREA": [
+          {
+            "id": "7383",
+            "name": "ChiangMai Provincial Court",
+            "zoneType": "AREA",
+            "zoneInformation": {
+              "districtCode": 5007,
+              "provinceCode": 50
+            },
+            "distance": 3476
+          },
+          {
+            "id": "7657",
+            "name": "Maejo Post Office",
+            "zoneType": "AREA",
+            "zoneInformation": {
+              "districtCode": 5014,
+              "provinceCode": 50
+            },
+            "distance": 4797
+          }
+        ],
+        "SCHOOL": [
+          {
+            "id": "9194",
+            "name": "Nation University Chiang Mai Campus",
+            "zoneType": "SCHOOL",
+            "zoneInformation": {
+              "provinceCode": 50,
+              "zoneTags": []
+            },
+            "distance": 2204
+          },
+          {
+            "id": "4158",
+            "name": "Maejo University",
+            "zoneType": "SCHOOL",
+            "zoneInformation": {
+              "districtCode": 5014,
+              "provinceCode": 50
+            },
+            "distance": 4686
+          }
+        ],
+        "DISTRICT": [
+          {
+            "id": "5242",
+            "name": "Mae Rim Chiang Mai",
+            "zoneType": "DISTRICT",
+            "zoneInformation": {
+              "districtCode": 5007,
+              "provinceCode": 50
+            },
+            "distance": null
+          }
+        ]
+      },
+      "roomInformation": {
+        "building": null,
+        "roomHomeAddress": null,
+        "roomNumber": null,
+        "numberOfBed": null,
+        "numberOfBath": null,
+        "roomArea": null,
+        "onFloor": null,
+        "roomType": null,
+        "direction": null
+      },
+      "landAndHouseInformation": {
+        "numberOfBed": "4",
+        "numberOfBath": "3",
+        "numberOfFloor": "2",
+        "landSize": "60",
+        "usableArea": "180",
+        "roomAmount": null,
+        "avgRoomArea": null,
+        "width": null,
+        "depth": null,
+        "furnished": null,
+        "tenure": null,
+        "carParkingAmount": null,
+        "projectId": null,
+        "businessName": null,
+        "roomType": null,
+        "sizeType": null,
+        "rai": null,
+        "ngan": null,
+        "squareWa": null,
+        "squareWaInTotal": null,
+        "projectName": null
+      },
+      "amenities": {
+        "hasAir": true,
+        "hasDigitalDoorLock": false,
+        "hasFurniture": false,
+        "hasHotTub": false,
+        "hasInternet": false,
+        "hasKitchenHood": false,
+        "hasKitchenStove": false,
+        "hasPhone": false,
+        "hasRefrigerator": false,
+        "hasTV": false,
+        "hasWasher": false,
+        "hasWaterHeater": false,
+        "hasMicrowave": false,
+        "hasLift": false,
+        "hasParking": false,
+        "hasMotorcycleParking": false,
+        "hasSecurity": null,
+        "hasCctv": false,
+        "hasPool": false,
+        "hasFitness": false,
+        "hasSauna": false,
+        "hasSteam": false,
+        "hasShuttle": null,
+        "hasEvCharger": false,
+        "hasPark": null,
+        "hasPlayground": null,
+        "hasStadium": null,
+        "hasLibrary": null,
+        "hasMeeting": null,
+        "hasShop": null,
+        "hasRestaurant": null,
+        "hasLaundry": null
+      },
+      "price": {
+        "forRent": {
+          "monthly": {
+            "type": "AMOUNT",
+            "price": 16999,
+            "date": null
+          },
+          "monthly1": null,
+          "monthly3": null,
+          "monthly6": null,
+          "daily": null,
+          "advancePayment": {
+            "type": "CALL",
+            "amount": null,
+            "month": null
+          },
+          "deposit": {
+            "type": "CALL",
+            "amount": null,
+            "month": null
+          }
+        },
+        "forSale": {
+          "type": null,
+          "price": null,
+          "discountedPrice": null,
+          "existingRentalContract": null
+        },
+        "forSaleDownPayment": {
+          "type": null,
+          "paid": null,
+          "profit": null,
+          "detailOfContract": null
+        },
+        "forSaleDeposit": null
+      },
+      "images": [
+        {
+          "id": null,
+          "fileId": null,
+          "thumbnailUrl": "/pictures/202610/20261010/VQ6h7dxMaSfwq2mC1wzE/eb260bec.jpg",
+          "pictureUrl": "/pictures/202610/20261010/VQ6h7dxMaSfwq2mC1wzE/be7210af.jpg"
+        },
+        {
+          "id": null,
+          "fileId": null,
+          "thumbnailUrl": "/pictures/202610/20261010/LdCHoCWDEXQFmoq5H5mf/eb260bec.jpg",
+          "pictureUrl": "/pictures/202610/20261010/LdCHoCWDEXQFmoq5H5mf/be7210af.jpg"
+        },
+        {
+          "id": null,
+          "fileId": null,
+          "thumbnailUrl": "/pictures/202610/20261010/7cmmnp1qCAeJHAujGgTz/eb260bec.jpg",
+          "pictureUrl": "/pictures/202610/20261010/7cmmnp1qCAeJHAujGgTz/be7210af.jpg"
+        }
+      ],
+      "coverPicture": "/pictures/202610/20261010/VQ6h7dxMaSfwq2mC1wzE.jpg",
+      "totalView": 0,
+      "updatedAt": "2026-12-02T17:33:32.548Z",
+      "refreshedAt": "2026-12-02T17:33:32.545Z",
+      "sponsorPackage": "FREE",
+      "contactInformation": [
+        {
+          "name": "Test Owner",
+          "phone": [
+            "081-234-5678",
+            "0812345678"
+          ],
+          "lineId": "test-line-id",
+          "whatsapp": "+66 81 234 5678",
+          "email": "owner@example.com",
+          "hideEmail": false,
+          "isAgency": true,
+          "companyName": "Example Realty",
+          "companyNumber": "0000000000000",
+          "isNpaUser": false
+        }
+      ],
+      "userId": "999999",
+      "userSlug": "test-owner-slug",
+      "profilePicture": "/pictures/test-profile.jpg"
+    }
+  }
+}
