@@ -1,6 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { createLimiter, fetchJson, fetchText, HttpError, parseRetryAfter } from "./http";
+import {
+  createHostLimiters,
+  createLimiter,
+  fetchJson,
+  fetchText,
+  HttpError,
+  parseRetryAfter,
+} from "./http";
 
 const noSleep = vi.fn(async (_ms: number) => {});
 const fastLimiter = () => createLimiter({ concurrency: 2, minGapMs: 0, maxGapMs: 0 });
@@ -130,5 +137,32 @@ describe("createLimiter", () => {
     );
     expect(starts[1]! - starts[0]!).toBeGreaterThanOrEqual(25);
     expect(starts[2]! - starts[1]!).toBeGreaterThanOrEqual(25);
+  });
+});
+
+describe("createHostLimiters", () => {
+  it("shares one limiter per host and runs different hosts in parallel", async () => {
+    const limiters = createHostLimiters({ concurrency: 1, minGapMs: 0, maxGapMs: 0 });
+    expect(limiters.forUrl("https://www.renthub.in.th/a")).toBe(
+      limiters.forHost("www.renthub.in.th"),
+    );
+    expect(limiters.forUrl("https://propertyhub.in.th/b")).not.toBe(
+      limiters.forUrl("https://www.renthub.in.th/a"),
+    );
+
+    let active = 0;
+    let maxActive = 0;
+    const task = async () => {
+      active++;
+      maxActive = Math.max(maxActive, active);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      active--;
+    };
+    await Promise.all([
+      limiters.forUrl("https://www.renthub.in.th/1").run(task),
+      limiters.forUrl("https://www.renthub.in.th/2").run(task),
+      limiters.forUrl("https://propertyhub.in.th/1").run(task),
+    ]);
+    expect(maxActive).toBe(2);
   });
 });

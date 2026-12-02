@@ -1,0 +1,265 @@
+{
+  "pageProps": {
+    "listing": {
+      "__typename": "ListingConsumerType",
+      "id": "68193",
+      "slug": "rimnahome-181",
+      "slugPerLocale": {
+        "en": "rimnahome-181",
+        "th": "ริมนาโฮม-181-ที่พักแม่แตง-เชียงใหม่"
+      },
+      "name": "Rimnahome 181",
+      "title": "",
+      "description": "<p>Rooms for 1, 3 or 6 months.</p>",
+      "province": "Chiang Mai",
+      "district": "Mae Taeng",
+      "subdistrict": "Khi Lek",
+      "road": "Mae Ma Lai - Pai Road",
+      "street": "-",
+      "houseNumber": "181",
+      "location": {
+        "__typename": "LocationCoordinatesType",
+        "lat": 19.09149892837847,
+        "lng": 98.93138931193464
+      },
+      "propertyType": "APARTMENT",
+      "apartmentIsHotel": null,
+      "price": {
+        "__typename": "SearchListingPriceType",
+        "monthly": {
+          "__typename": "MonthlyPriceType",
+          "minPrice": 6000,
+          "maxPrice": 10000,
+          "type": "AMOUNT"
+        },
+        "daily": {
+          "__typename": "DailyPriceType",
+          "minPrice": 900,
+          "maxPrice": 1200,
+          "type": "AMOUNT"
+        },
+        "shortTerm": {
+          "__typename": "ShortTermPriceType",
+          "shortContract": true,
+          "minPrice": 6600,
+          "maxPrice": 10000,
+          "oneMonth": {
+            "__typename": "ShortTermPriceByType",
+            "shortContract": true,
+            "minPrice": 10000,
+            "maxPrice": 10000
+          },
+          "threeMonth": {
+            "__typename": "ShortTermPriceByType",
+            "shortContract": true,
+            "minPrice": 8000,
+            "maxPrice": 8000
+          },
+          "sixMonth": {
+            "__typename": "ShortTermPriceByType",
+            "shortContract": true,
+            "minPrice": 6600,
+            "maxPrice": 6600
+          }
+        }
+      },
+      "rooms": [
+        {
+          "__typename": "RoomSearchType",
+          "roomName": "Double Room",
+          "roomType": "ONE_BED_ROOM",
+          "maxSize": 25,
+          "minSize": 25,
+          "price": {
+            "__typename": "PriceType",
+            "daily": {
+              "__typename": "DailyPriceType",
+              "type": "AMOUNT",
+              "minPrice": 900,
+              "maxPrice": 1200
+            },
+            "monthly": {
+              "__typename": "MonthlyPriceType",
+              "type": "AMOUNT",
+              "minPrice": 6000,
+              "maxPrice": 10000
+            },
+            "shortTerm": {
+              "__typename": "ShortTermType",
+              "oneMonth": 10000,
+              "threeMonth": 8000,
+              "sixMonth": 6600
+            }
+          },
+          "availability": true,
+          "shortContract": true
+        }
+      ],
+      "pictures": [
+        {
+          "__typename": "PictureType",
+          "pictureUrl": "/listing_picture/202611/20261111/m4Wtwp8nr85Tynb3AaQ4.jpg",
+          "caption": null,
+          "position": 1,
+          "watermark": false
+        },
+        {
+          "__typename": "PictureType",
+          "pictureUrl": "/listing_picture/202601/20260105/jSRAiFd87pKqgGNVnNro.jpg",
+          "caption": null,
+          "position": 2,
+          "watermark": false
+        }
+      ],
+      "coverPicture": "/listing_picture/202611/20261111/m4Wtwp8nr85Tynb3AaQ4.jpg",
+      "amenities": {
+        "__typename": "AmenitiesType",
+        "hasPhone": false,
+        "hasAir": true,
+        "hasFan": false,
+        "hasTV": true,
+        "hasRefrigerator": true,
+        "hasFurniture": true,
+        "hasWaterHeater": true,
+        "hasInternet": false,
+        "allowPet": false,
+        "allowSmoking": false,
+        "hasKeyCardAccess": false,
+        "hasFingerPrintAccess": false,
+        "hasSecurity": false,
+        "hasCCTV": true,
+        "hasBicycleParking": true,
+        "hasParking": true,
+        "hasPool": false,
+        "hasFitness": false,
+        "hasLaundry": false,
+        "hasSalon": false,
+        "hasLift": false,
+        "hasShop": false,
+        "hasRestaurant": false,
+        "hasCableTV": true,
+        "hasEvCharger": false,
+        "hasSofa": true,
+        "hasDesk": true,
+        "hasKitchenStove": false
+      },
+      "fee": {
+        "__typename": "FeeType",
+        "water": {
+          "__typename": "WaterType",
+          "type": "INCLUDED",
+          "unitPrice": null,
+          "minimumAmount": null,
+          "perPersonPrice": null,
+          "perPersonUsageLimit": null,
+          "unitPriceWhenExceedPersonLimit": null,
+          "perMonthPrice": null,
+          "perMonthUsageLimit": null,
+          "unitPriceWhenExceedPerMonthLimit": null
+        },
+        "electric": {
+          "__typename": "ElectricType",
+          "type": "ELECTRICITY_METER",
+          "unitPrice": null,
+          "minimumAmount": null
+        },
+        "service": {
+          "__typename": "ServiceType",
+          "type": "CALL",
+          "price": null,
+          "range": null
+        },
+        "internet": {
+          "__typename": "InternetType",
+          "type": "NO_INTERNET",
+          "price": null,
+          "range": null
+        },
+        "phone": {
+          "__typename": "PhoneType",
+          "type": "NO_PHONE",
+          "pricePerMinute": null,
+          "callDurationLimit": null,
+          "pricePerCall": null
+        },
+        "advancePayment": {
+          "__typename": "AdvancePaymentType",
+          "type": "MONTH",
+          "amount": null,
+          "month": 1,
+          "range": null
+        },
+        "deposit": {
+          "__typename": "DepositType",
+          "type": "MONTH",
+          "amount": null,
+          "month": 1,
+          "range": null
+        }
+      },
+      "nearbyZones": [
+        {
+          "__typename": "ZoneSearchResultType",
+          "id": "7785",
+          "name": "Ban Khi Lek Luang Tambon Health Promotion Hospital",
+          "zoneType": "HOSPITAL",
+          "zoneInformation": {
+            "provinceCode": 50
+          },
+          "zoneSubType": null,
+          "slug": "ban-khi-lek-luang-tambon-health-promotion-hospital",
+          "distance": 5958,
+          "popularity": 1,
+          "listingCount": {
+            "__typename": "ListingCountType",
+            "daily": 8,
+            "monthly": 15
+          }
+        },
+        {
+          "__typename": "ZoneSearchResultType",
+          "id": "9073",
+          "name": "Muang Chiang Mai",
+          "zoneType": "DISTRICT",
+          "zoneInformation": {
+            "districtCode": 5001,
+            "provinceCode": 50
+          },
+          "zoneSubType": "UPCOUNTRY_DISTRICT",
+          "slug": "muang-chiang-mai",
+          "distance": null,
+          "popularity": null,
+          "listingCount": {
+            "__typename": "ListingCountType",
+            "daily": 312,
+            "monthly": 630
+          }
+        }
+      ],
+      "review": {
+        "__typename": "ReviewSummaryType",
+        "totalCount": 0,
+        "score": 0,
+        "scoreInformation": {
+          "__typename": "ScoreInformationType",
+          "cleanliness": 0,
+          "location": 0,
+          "service": 0,
+          "valueForMoney": 0,
+          "convenientOfTravel": 0
+        },
+        "getReviews": {
+          "__typename": "SearchReviewsPayload",
+          "status": "SUCCESS",
+          "result": [],
+          "error": null
+        }
+      },
+      "sponsorPackage": "FREE",
+      "displayStatus": "ONLINE",
+      "totalView": 4066,
+      "updatedAt": "2026-11-18T02:31:19.159Z",
+      "refreshedAt": "2026-09-15T02:09:48.895Z"
+    }
+  }
+}

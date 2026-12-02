@@ -6,6 +6,7 @@ import type { ListingCard } from "@/lib/listings/types";
 
 const card = (id: string): ListingCard => ({
   id,
+  source: "renthub",
   slug: `slug-${id}`,
   name: `Listing ${id}`,
   district: null,

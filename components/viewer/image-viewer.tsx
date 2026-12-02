@@ -9,7 +9,7 @@ import { LazyImage } from "@/components/ui-ext/lazy-image";
 import { Spinner } from "@/components/ui-ext/spinner";
 import { useFavorites } from "@/lib/favorites";
 import { fullUrl, listingUrl, thumbUrl } from "@/lib/images";
-import type { ListingSummary } from "@/lib/listings/types";
+import type { ListingSource, ListingSummary } from "@/lib/listings/types";
 import { useCard } from "@/lib/queries";
 import { type ViewerTarget, useMapUi } from "@/lib/store";
 import { preloadImage, preloadIndex, stepIndex } from "@/lib/use-photo-stepper";
@@ -116,9 +116,9 @@ function ViewerBody({ listing, index: rawIndex }: { listing: ListingSummary; ind
   useEffect(() => {
     for (const dir of [1, -1] as const) {
       const target = preloadIndex(index, dir, count);
-      if (target !== null) preloadImage(fullUrl(pictures[target]));
+      if (target !== null) preloadImage(fullUrl(pictures[target], listing.source));
     }
-  }, [count, index, pictures]);
+  }, [count, index, pictures, listing.source]);
 
   // ←/→ wherever focus is inside the (modal) viewer.
   useEffect(() => {
@@ -179,7 +179,7 @@ function ViewerBody({ listing, index: rawIndex }: { listing: ListingSummary; ind
           />
         </button>
         <a
-          href={listingUrl(listing.slug)}
+          href={listingUrl(listing)}
           target="_blank"
           rel="noopener noreferrer"
           aria-label="Open on renthub"
@@ -208,7 +208,12 @@ function ViewerBody({ listing, index: rawIndex }: { listing: ListingSummary; ind
             No photos
           </div>
         ) : (
-          <ViewerImage key={pictures[index]} path={pictures[index]} alt={listing.name} />
+          <ViewerImage
+            key={pictures[index]}
+            path={pictures[index]}
+            source={listing.source}
+            alt={listing.name}
+          />
         )}
         {count > 1 ? (
           <>
@@ -236,17 +241,17 @@ function ViewerBody({ listing, index: rawIndex }: { listing: ListingSummary; ind
 }
 
 /** Full-size photo (a `LazyImage`) fading in over its blurred thumbnail, with a spinner on top. */
-function ViewerImage({ path, alt }: { path: string; alt: string }) {
+function ViewerImage({ path, source, alt }: { path: string; source: ListingSource; alt: string }) {
   return (
     <LazyImage
-      src={fullUrl(path)}
+      src={fullUrl(path, source)}
       alt={alt}
       loading="eager"
       className="absolute inset-0 size-full"
       imgClassName="object-contain"
       placeholder={
         <img
-          src={thumbUrl(path)}
+          src={thumbUrl(path, source)}
           alt=""
           aria-hidden
           draggable={false}

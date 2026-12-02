@@ -4,13 +4,16 @@ import { ChevronLeft, ChevronRight, ImageOff } from "lucide-react";
 import { type MouseEvent, useCallback } from "react";
 
 import { LazyImage } from "@/components/ui-ext/lazy-image";
-import { thumbUrl } from "@/lib/images";
+import { thumbUrl, thumbUrlFor } from "@/lib/images";
+import type { ListingSource } from "@/lib/listings/types";
 import { useMapUi } from "@/lib/store";
 import { usePhotoStepper } from "@/lib/use-photo-stepper";
 import { cn } from "@/lib/utils";
 
 type PhotoCarouselProps = {
   listingId: string;
+  /** Picks the image CDN. */
+  source: ListingSource;
   /** CDN paths in display order. */
   pictures: readonly string[];
 };
@@ -31,8 +34,8 @@ const arrowClass =
  * neighbours decoded. Clicking the photo opens the fullscreen viewer. Clicks never reach the
  * card (no selection).
  */
-export function PhotoCarousel({ listingId, pictures }: PhotoCarouselProps) {
-  const { index, next, prev, preload } = usePhotoStepper(pictures);
+export function PhotoCarousel({ listingId, source, pictures }: PhotoCarouselProps) {
+  const { index, next, prev, preload } = usePhotoStepper(pictures, thumbUrlFor(source));
   const openViewer = useMapUi((s) => s.openViewer);
   const count = pictures.length;
 
@@ -61,7 +64,11 @@ export function PhotoCarousel({ listingId, pictures }: PhotoCarouselProps) {
         aria-label={`Open photo ${String(index + 1)} of ${String(count)}`}
         onClick={() => openViewer(listingId, index)}
       >
-        <LazyImage src={thumbUrl(pictures[index])} alt="" className="absolute inset-0 size-full" />
+        <LazyImage
+          src={thumbUrl(pictures[index], source)}
+          alt=""
+          className="absolute inset-0 size-full"
+        />
       </button>
       {count > 1 ? (
         <>

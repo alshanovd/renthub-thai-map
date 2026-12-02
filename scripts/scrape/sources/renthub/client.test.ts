@@ -4,27 +4,30 @@ import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { createCache, type ResponseCache } from "./cache";
-import { createLimiter } from "./http";
+import { createCache, type ResponseCache } from "../../cache";
+import { createLimiter } from "../../http";
 import {
-  assertSearchPageNotEmpty,
-  createRenthubClient,
   EmptyResultError,
   extractBuildId,
   extractNextDataPageProps,
-  listingCacheKey,
   ListingGoneError,
   OfflineCacheMissError,
-  searchCacheKey,
   stripContactInformation,
   type PageProps,
-} from "./renthub";
-import { SEARCHES } from "./searches";
+} from "../../shared/next-site";
+import {
+  assertSearchPageNotEmpty,
+  createRenthubClient,
+  listingCacheKey,
+  readSearchPage,
+  searchCacheKey,
+} from "./client";
+import { RENTHUB_SEARCHES } from "./searches";
 
 const fixture = (name: string) =>
-  readFile(path.join(import.meta.dirname, "__fixtures__", name), "utf8");
+  readFile(path.join(import.meta.dirname, "../../__fixtures__/renthub", name), "utf8");
 
-const DAILY = SEARCHES[0];
+const [DAILY, MONTHLY, SHORT] = RENTHUB_SEARCHES;
 const OLD_ID = "renthub-web-old111";
 const NEW_ID = "renthub-web-new222";
 const homeHtml = (id: string) =>
@@ -91,8 +94,10 @@ describe("extractNextDataPageProps", () => {
 });
 
 describe("cache keys", () => {
-  it("leave out the build ID", () => {
+  it("leave out the build ID and include the search key", () => {
     expect(searchCacheKey(DAILY, 3)).toBe("search/daily/chiang-mai/page-3");
+    expect(searchCacheKey(MONTHLY, 1)).toBe("search/monthly/chiang-mai/page-1");
+    expect(searchCacheKey(SHORT, 2)).toBe("search/short/chiang-mai/page-2");
     expect(listingCacheKey("smith-residence-chiang-mai")).toBe(
       "listing/smith-residence-chiang-mai",
     );
@@ -230,6 +235,26 @@ describe("getSearchPage", () => {
     );
   });
 
+  it("sends the short search's extra query to the data route and the HTML page", async () => {
+    const search = JSON.parse(await fixture("search-page-short.json")) as unknown;
+    const calls = stubFetch((url) => {
+      if (url.endsWith("/en")) return new Response(homeHtml(OLD_ID));
+      if (url.includes("/_next/data/")) return json({}, 500);
+      return new Response(
+        `<script id="__NEXT_DATA__" type="application/json">${JSON.stringify({ props: search })}</script>`,
+      );
+    });
+
+    const page = await newClient().getSearchPage(SHORT, 2);
+    expect(calls).toContain(
+      `https://www.renthub.in.th/_next/data/${OLD_ID}/en/apartment/short-term-monthly/chiang-mai.json?id=chiang-mai&page=2&shortTerm=SIX_MONTH`,
+    );
+    expect(calls.at(-1)).toBe(
+      "https://www.renthub.in.th/en/apartment/short-term-monthly/chiang-mai?page=2&shortTerm=SIX_MONTH",
+    );
+    expect(page.totalCount).toBe(60);
+  });
+
   it("throws (and caches nothing) when page 1 is empty", async () => {
     const search = JSON.parse(await fixture("search-page.json")) as {
       pageProps: Record<string, unknown>;
@@ -245,6 +270,23 @@ describe("getSearchPage", () => {
 const props = (count: number, totalPages: number): PageProps => ({
   listings: Array.from({ length: count }, (_, i) => ({ id: i, slug: `s${i}` })),
   pagination: { page: 1, perPage: 40, totalCount: totalPages * 40, totalPages },
+});
+
+describe("readSearchPage", () => {
+  it("reads id, slug, updatedAt and the hotel flag", async () => {
+    const { pageProps } = JSON.parse(await fixture("search-page-short.json")) as {
+      pageProps: PageProps;
+    };
+    const { listings, totalPages } = readSearchPage(pageProps, "u");
+    expect(totalPages).toBe(2);
+    expect(listings[0]).toEqual({
+      id: "68193",
+      slug: "rimnahome-181",
+      updatedAt: expect.any(Date),
+      isHotel: true,
+    });
+    expect(listings[1]).toMatchObject({ id: "25035", isHotel: false });
+  });
 });
 
 describe("assertSearchPageNotEmpty", () => {

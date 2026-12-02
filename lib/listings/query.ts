@@ -2,7 +2,7 @@ import { and, eq, max, sql } from "drizzle-orm";
 
 import { type Db, schema } from "@/lib/db/client";
 
-import type { ListingSummary } from "./types";
+import type { ListingSource, ListingSummary } from "./types";
 
 /** Cache tag of the data API's cached queries; `/api/revalidate` invalidates it after a scrape. */
 export const LISTINGS_TAG = "listings";
@@ -12,6 +12,7 @@ const { listings, scrapeRuns } = schema;
 /** Columns needed for a `ListingSummary`; pictures are reduced to their paths in SQL. */
 export const summaryColumns = {
   id: listings.id,
+  source: listings.source,
   slug: listings.slug,
   name: listings.name,
   district: listings.district,
@@ -33,6 +34,7 @@ export const summaryColumns = {
 
 export type SummaryRow = {
   id: string;
+  source: ListingSource;
   slug: string;
   name: string;
   district: string | null;
@@ -71,6 +73,7 @@ export function toListingSummary(row: SummaryRow): ListingSummary {
   const hasLocation = lat !== null && lng !== null;
   return {
     id: row.id,
+    source: row.source,
     slug: row.slug,
     name: row.name,
     district: row.district,

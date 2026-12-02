@@ -1,12 +1,16 @@
 /**
- * On-disk raw response cache. Keys are logical paths (e.g. `search/daily/chiang-mai/page-3`,
- * `listing/<slug>`) and never contain renthub's build ID, so a redeploy keeps the cache valid.
+ * On-disk raw response cache, one directory per source (`.cache/<source>`). Keys are logical
+ * paths (e.g. `search/daily/chiang-mai/page-3`, `listing/<slug>`) and never contain the site's
+ * build ID, so a redeploy keeps the cache valid.
  */
 import { createHash } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 
-export const DEFAULT_CACHE_DIR = path.join(process.cwd(), ".cache", "renthub");
+/** Cache directory of one source, e.g. `.cache/renthub`. */
+export const cacheDirFor = (source: string) => path.join(process.cwd(), ".cache", source);
+
+export const DEFAULT_CACHE_DIR = cacheDirFor("renthub");
 
 export interface CacheEntry<T = unknown> {
   url: string;

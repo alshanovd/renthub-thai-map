@@ -6,7 +6,7 @@ import { type MouseEvent, useCallback, useEffect, useMemo, useRef, useState } fr
 
 import { LazyImage } from "@/components/ui-ext/lazy-image";
 import { Spinner } from "@/components/ui-ext/spinner";
-import { thumbUrl } from "@/lib/images";
+import { thumbUrl, thumbUrlFor } from "@/lib/images";
 import { formatPinPrice, formatPriceFull } from "@/lib/listings/format";
 import type { ListingCard, Pin, PriceMode } from "@/lib/listings/types";
 import { useCard } from "@/lib/queries";
@@ -154,7 +154,7 @@ function PreviewPhotos({ listing, onNavPress }: PreviewPhotosProps) {
     [listing.pictures, listing.cover],
   );
   const count = pictures.length;
-  const { index, next, prev, preload } = usePhotoStepper(pictures);
+  const { index, next, prev, preload } = usePhotoStepper(pictures, thumbUrlFor(listing.source));
 
   const pressArrow = (dir: StepDirection) => () => {
     onNavPress(true);
@@ -177,7 +177,7 @@ function PreviewPhotos({ listing, onNavPress }: PreviewPhotosProps) {
       onPointerDownCapture={() => onNavPress(false)}
     >
       <LazyImage
-        src={thumbUrl(pictures[index])}
+        src={thumbUrl(pictures[index], listing.source)}
         alt=""
         width={200}
         height={150}

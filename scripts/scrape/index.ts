@@ -1,36 +1,47 @@
 /**
- * `pnpm scrape`: pulls renthub search pages and listing details (cached on disk).
- * Run `pnpm scrape --help` for flags.
+ * `pnpm scrape`: pulls every registered source's search pages and listing details (cached on
+ * disk under `.cache/<source>`) into the database. Sources run in parallel (one polite limiter
+ * per host). Run `pnpm scrape --help` for flags.
  */
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
-import { createCache } from "./cache";
+import { cacheDirFor, createCache } from "./cache";
+import { createHostLimiters, type HostLimiters } from "./http";
 import {
-  createRenthubClient,
-  errorMessage,
-  ListingGoneError,
-  type Fetched,
-  type RenthubClient,
-} from "./renthub";
-import { toListingRow, type MappedListing } from "./map";
-import { createPersistence, type RunStats } from "./persist";
-import { parseListingPageProps } from "./schemas";
-import { findSearch, SEARCHES, type Search, type SearchKey } from "./searches";
+  collectSearches,
+  fetchListings,
+  formatStats,
+  type CollectSearchesResult,
+  type FetchListingsResult,
+} from "./pipeline";
+import { createPersistence, type Persistence, type RunStats } from "./persist";
+import { errorMessage } from "./shared/next-site";
+import { allSearchKeys, findSearch, findSource, SOURCES } from "./sources";
+import type { SearchDef, SourceDefinition, SourceStats } from "./sources/types";
 
 export const USAGE = `Usage: pnpm scrape [options]
 
-Scrape renthub.in.th Chiang Mai listings (search pages + listing details).
+Scrape Chiang Mai rental listings (search pages + listing details) from every source.
 
 Options:
-  --limit <n>          Process only the first N listings (partial run)
+  --source <name>      Run only these sources (repeatable or comma-separated; default: all):
+                       ${SOURCES.map((s) => s.name).join(", ")}
+  --search <key>       Run only these searches (repeatable or comma-separated; default: all
+                       searches of the selected sources): ${allSearchKeys().join(", ")}
+  --limit <n>          Process only the first N listings of each source (partial run)
   --max-age <hours>    Reuse cached responses younger than this (default: 12)
   --offline            Never use the network; cache only
   --dry-run            Don't write to the database
-  --concurrency <n>    Max parallel requests (default: 2)
-  --search <key>       Run only this search (${SEARCHES.map((s) => s.key).join(", ")}; default: all)
+  --concurrency <n>    Max parallel requests per site (default: 2)
   --help               Print this help
 `;
+
+/** One source and the searches of it this run covers. */
+export interface SourcePlan {
+  source: SourceDefinition;
+  searches: SearchDef[];
+}
 
 export interface CliOptions {
   limit: number | undefined;
@@ -38,7 +49,7 @@ export interface CliOptions {
   offline: boolean;
   dryRun: boolean;
   concurrency: number;
-  searches: Search[];
+  plan: SourcePlan[];
   help: boolean;
 }
 
@@ -69,6 +80,48 @@ function toNumber(
   return n;
 }
 
+/** `["a,b", "c"]` → `["a", "b", "c"]`; undefined when the flag was not given. */
+const listFlag = (values: string[] | undefined) =>
+  values
+    ?.flatMap((value) => value.split(","))
+    .map((value) => value.trim())
+    .filter(Boolean);
+
+/** Which sources and searches to run, from `--source` / `--search`. */
+export function planRun(sourceNames?: readonly string[], searchKeys?: readonly string[]) {
+  const sources = sourceNames
+    ? sourceNames.map((name) => {
+        const source = findSource(name);
+        if (!source) {
+          throw new UsageError(
+            `unknown --source "${name}" (known: ${SOURCES.map((s) => s.name).join(", ")})`,
+          );
+        }
+        return source;
+      })
+    : SOURCES;
+  const unique = [...new Set(sources)];
+  if (!searchKeys) return unique.map((source) => ({ source, searches: [...source.searches] }));
+
+  for (const key of searchKeys) {
+    const found = findSearch(key);
+    if (!found) {
+      throw new UsageError(`unknown --search "${key}" (known: ${allSearchKeys().join(", ")})`);
+    }
+    if (!unique.includes(found.source)) {
+      throw new UsageError(
+        `--search "${key}" belongs to source "${found.source.name}", which --source excludes`,
+      );
+    }
+  }
+  return unique
+    .map((source) => ({
+      source,
+      searches: source.searches.filter((search) => searchKeys.includes(search.key)),
+    }))
+    .filter((plan) => plan.searches.length > 0);
+}
+
 export function parseCliArgs(argv: string[]): CliOptions {
   let values;
   try {
@@ -82,23 +135,13 @@ export function parseCliArgs(argv: string[]): CliOptions {
         offline: { type: "boolean", default: false },
         "dry-run": { type: "boolean", default: false },
         concurrency: { type: "string", default: "2" },
-        search: { type: "string" },
+        source: { type: "string", multiple: true },
+        search: { type: "string", multiple: true },
         help: { type: "boolean", short: "h", default: false },
       },
     }));
   } catch (error) {
     throw new UsageError(errorMessage(error));
-  }
-
-  let searches: Search[] = [...SEARCHES];
-  if (values.search !== undefined) {
-    const search = findSearch(values.search);
-    if (!search) {
-      throw new UsageError(
-        `unknown --search "${values.search}" (known: ${SEARCHES.map((s) => s.key).join(", ")})`,
-      );
-    }
-    searches = [search];
   }
 
   return {
@@ -107,184 +150,83 @@ export function parseCliArgs(argv: string[]): CliOptions {
     offline: values.offline ?? false,
     dryRun: values["dry-run"] ?? false,
     concurrency: toNumber("concurrency", values.concurrency, { integer: true, min: 1 }) ?? 2,
-    searches,
+    plan: planRun(listFlag(values.source), listFlag(values.search)),
     help: values.help ?? false,
   };
 }
 
-/** A listing seen in one or more searches. */
-export interface ListedListing {
-  id: string;
-  slug: string;
-  searches: SearchKey[];
+/** What one source's part of the run did. */
+export interface SourceOutcome {
+  name: string;
+  searchKeys: string[];
+  collected: CollectSearchesResult;
+  details: FetchListingsResult;
+  upserted: number;
+  softDeleted: number;
+  stats: SourceStats;
 }
 
-export interface DetailResult {
-  listing: ListedListing;
-  fetched: Fetched;
+interface RunContext {
+  options: CliOptions;
+  limiters: HostLimiters;
+  db: Persistence | undefined;
+  runStartedAt: Date;
+  shouldStop: () => boolean;
+  log: (line: string) => void;
 }
 
-export interface CollectResult {
-  listed: ListedListing[];
-  pages: number;
-  details: DetailResult[];
-  gone: ListedListing[];
-  failed: Array<{ listing: ListedListing; error: string }>;
-  interrupted: boolean;
-}
+/** Collects, fetches and persists one source. Throws on a fatal error of this source. */
+export async function scrapeSource(plan: SourcePlan, ctx: RunContext): Promise<SourceOutcome> {
+  const { options, db, runStartedAt, shouldStop, log } = ctx;
+  const source = plan.source.create({
+    cache: createCache(cacheDirFor(plan.source.name)),
+    maxAgeMs: options.maxAgeHours * 60 * 60 * 1000,
+    offline: options.offline,
+    limiters: ctx.limiters,
+    log,
+  });
+  const step = { concurrency: options.concurrency, shouldStop, log };
+  const searchKeys = plan.searches.map((search) => search.key);
 
-const tag = (f: Fetched) => (f.fromCache ? " [cache]" : "");
-
-/** Runs `fn` over `items` with `concurrency` workers; stops picking new items once `shouldStop()`. */
-async function runPool<T>(
-  items: readonly T[],
-  concurrency: number,
-  shouldStop: () => boolean,
-  fn: (item: T, index: number) => Promise<void>,
-) {
-  let next = 0;
-  const worker = async () => {
-    while (!shouldStop() && next < items.length) {
-      const index = next++;
-      await fn(items[index] as T, index);
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, worker));
-}
-
-export async function collect(
-  client: RenthubClient,
-  options: Pick<CliOptions, "searches" | "limit" | "concurrency">,
-  shouldStop: () => boolean,
-  log: (line: string) => void = console.log,
-): Promise<CollectResult> {
-  const byId = new Map<string, ListedListing>();
-  let pages = 0;
-  const addListings = (search: Search, listings: Array<{ id: string; slug: string }>) => {
-    for (const { id, slug } of listings) {
-      const existing = byId.get(id);
-      if (!existing) byId.set(id, { id, slug, searches: [search.key] });
-      else if (!existing.searches.includes(search.key)) existing.searches.push(search.key);
-    }
-  };
-
-  // 1. Search pages (page 1 tells us how many pages there are).
-  for (const search of options.searches) {
-    if (shouldStop()) break;
-    const first = await client.getSearchPage(search, 1);
-    pages++;
-    const total = first.totalPages;
-    log(`[scrape] search ${search.key} p1/${total} (${first.listings.length})${tag(first)}`);
-    addListings(search, first.listings);
-
-    const rest = Array.from({ length: Math.max(0, total - 1) }, (_, i) => i + 2);
-    const results = new Map<number, Array<{ id: string; slug: string }>>();
-    await runPool(rest, options.concurrency, shouldStop, async (page) => {
-      const result = await client.getSearchPage(search, page);
-      pages++;
-      log(
-        `[scrape] search ${search.key} p${page}/${total} (${result.listings.length})${tag(result)}`,
-      );
-      results.set(page, result.listings);
-    });
-    // Keep renthub's order (page 1, 2, ...) regardless of completion order.
-    for (const page of rest) {
-      const listings = results.get(page);
-      if (listings) addListings(search, listings);
-    }
-  }
-
-  // 2. Details.
-  const listed = [...byId.values()];
-  // renthub sometimes lists two ids under one slug (duplicate listings); the slug resolves to
-  // only one of them, so fetch each slug once.
-  const bySlug = new Map<string, ListedListing>();
-  for (const listing of listed) {
-    const first = bySlug.get(listing.slug);
-    if (!first) bySlug.set(listing.slug, listing);
-    else
-      log(
-        `[scrape] WARN ids ${first.id} and ${listing.id} share slug ${listing.slug}; fetching it once`,
-      );
-  }
-  const unique = [...bySlug.values()];
-  const targets = options.limit === undefined ? unique : unique.slice(0, options.limit);
-  const details: DetailResult[] = [];
-  const gone: ListedListing[] = [];
-  const failed: CollectResult["failed"] = [];
-  let done = 0;
-  await runPool(targets, options.concurrency, shouldStop, async (listing) => {
-    try {
-      const fetched = await client.getListingDetail(listing.slug);
-      details.push({ listing, fetched });
-      log(`[scrape] detail ${++done}/${targets.length} ${listing.slug}${tag(fetched)}`);
-    } catch (error) {
-      if (error instanceof ListingGoneError) {
-        gone.push(listing);
-        log(`[scrape] detail ${++done}/${targets.length} ${listing.slug} GONE (${error.redirect})`);
-      } else {
-        failed.push({ listing, error: errorMessage(error) });
-        log(
-          `[scrape] detail ${++done}/${targets.length} ${listing.slug} FAILED: ${errorMessage(error)}`,
-        );
-      }
-    }
+  const collected = await collectSearches(source, plan.searches, step);
+  const details = await fetchListings(source, collected.listed, {
+    ...step,
+    now: runStartedAt,
+    limit: options.limit,
   });
 
-  return { listed, pages, details, gone, failed, interrupted: shouldStop() };
-}
-
-/** Max share of fetched details allowed to fail validation before the run aborts. */
-export const MAX_INVALID_SHARE = 0.1;
-
-export interface ProcessedDetails {
-  rows: MappedListing["row"][];
-  noLocation: ListedListing[];
-  invalid: Array<{ listing: ListedListing; error: string }>;
-}
-
-/**
- * Validates and maps fetched details. Invalid listings are skipped with a warning; more than
- * 10% invalid throws.
- */
-export function processDetails(
-  details: readonly DetailResult[],
-  now: Date,
-  log: (line: string) => void = console.log,
-): ProcessedDetails {
-  const out: ProcessedDetails = { rows: [], noLocation: [], invalid: [] };
-  const seenIds = new Map<string, MappedListing["row"]>();
-  for (const { listing, fetched } of details) {
-    const parsed = parseListingPageProps(fetched.pageProps);
-    if (!parsed.ok) {
-      log(`[scrape] WARN invalid listing ${listing.slug}: ${parsed.error}`);
-      out.invalid.push({ listing, error: parsed.error });
-      continue;
-    }
-    const fetchedAt = fetched.fetchedAt ? new Date(fetched.fetchedAt) : now;
-    const { row, noLocation } = toListingRow(parsed.data, listing.searches, now, fetchedAt);
-    const duplicate = seenIds.get(row.id);
-    if (duplicate) {
-      // Two slugs resolved to the same listing: keep one row, merging the searches.
-      log(`[scrape] WARN ${listing.slug} resolves to already mapped listing ${row.id}; skipped`);
-      duplicate.sourceSearches = [
-        ...new Set([...(duplicate.sourceSearches ?? []), ...listing.searches]),
-      ];
-      continue;
-    }
-    seenIds.set(row.id, row);
-    if (noLocation) {
-      log(`[scrape] WARN no location: ${listing.slug}`);
-      out.noLocation.push(listing);
-    }
-    out.rows.push(row);
-  }
-  if (details.length > 0 && out.invalid.length / details.length > MAX_INVALID_SHARE) {
-    throw new Error(
-      `${out.invalid.length}/${details.length} listings failed validation (> ${MAX_INVALID_SHARE * 100}%), aborting`,
+  let upserted = 0;
+  let softDeleted = 0;
+  if (db) {
+    upserted = await db.upsertListings(details.rows, searchKeys);
+    // Seen in a search but not upserted: keep them from being soft-deleted.
+    await db.markSeen(
+      [...details.invalid, ...details.failed].map(({ listed }) => ({
+        id: listed.item.id,
+        searches: listed.searches,
+      })),
+      runStartedAt,
+      searchKeys,
     );
+    const complete =
+      options.limit === undefined &&
+      !collected.interrupted &&
+      !details.interrupted &&
+      details.failed.length === 0 &&
+      collected.completeSearches.length === searchKeys.length;
+    if (complete) {
+      softDeleted = await db.softDeleteMissing(runStartedAt, plan.source.name, searchKeys);
+    }
   }
-  return out;
+  return {
+    name: plan.source.name,
+    searchKeys,
+    collected,
+    details,
+    upserted,
+    softDeleted,
+    stats: source.stats,
+  };
 }
 
 /**
@@ -327,6 +269,8 @@ async function revalidate(): Promise<void> {
   }
 }
 
+const consoleLog = (line: string) => console.log(line);
+
 async function main(argv: string[]): Promise<number> {
   let options: CliOptions;
   try {
@@ -342,24 +286,17 @@ async function main(argv: string[]): Promise<number> {
   }
 
   const started = Date.now();
-  const searchKeys = options.searches.map((s) => s.key);
+  const searchKeys = options.plan.flatMap((plan) => plan.searches.map((search) => search.key));
   const partial = options.limit !== undefined;
-  const client = createRenthubClient({
-    cache: createCache(),
-    maxAgeMs: options.maxAgeHours * 60 * 60 * 1000,
-    offline: options.offline,
-    concurrency: options.concurrency,
-    log: (line) => console.log(line),
-  });
-
   console.log(
-    `[scrape] searches=${searchKeys.join(",")} limit=${options.limit ?? "all"} ` +
+    `[scrape] sources=${options.plan.map((p) => p.source.name).join(",")} ` +
+      `searches=${searchKeys.join(",")} limit=${options.limit ?? "all"} ` +
       `max-age=${options.maxAgeHours}h concurrency=${options.concurrency}` +
       `${options.offline ? " offline" : ""}${options.dryRun ? " dry-run" : ""}`,
   );
 
   const db = options.dryRun ? undefined : createPersistence();
-  const run = db ? await db.startRun(searchKeys, partial) : undefined;
+  const run = db ? await db.startRun(searchKeys, partial, "full") : undefined;
   const runStartedAt = run?.startedAt ?? new Date();
   const stats: RunStats = {
     listCount: 0,
@@ -377,84 +314,100 @@ async function main(argv: string[]): Promise<number> {
   };
   process.on("SIGINT", onSigint);
 
-  let result: CollectResult;
+  const ctx: RunContext = {
+    options,
+    limiters: createHostLimiters({ concurrency: options.concurrency }),
+    db,
+    runStartedAt,
+    shouldStop: () => stopping,
+    log: consoleLog,
+  };
+  let settled: PromiseSettledResult<SourceOutcome>[];
   try {
+    settled = await Promise.allSettled(options.plan.map((plan) => scrapeSource(plan, ctx)));
+  } finally {
+    process.off("SIGINT", onSigint);
+  }
+
+  const outcomes: SourceOutcome[] = [];
+  const fatal: string[] = [];
+  settled.forEach((result, i) => {
+    const name = options.plan[i]?.source.name ?? "?";
+    if (result.status === "fulfilled") outcomes.push(result.value);
+    else fatal.push(`${name}: ${describeError(result.reason)}`);
+  });
+  for (const outcome of outcomes) {
+    stats.listCount += outcome.collected.listed.length;
+    stats.detailCount += outcome.details.fetched;
+    stats.upserted += outcome.upserted;
+    stats.noLocation += outcome.details.noLocation.length;
+    stats.softDeleted += outcome.softDeleted;
+  }
+
+  const interrupted = stopping;
+  const problems = [
+    interrupted ? "interrupted (SIGINT)" : "",
+    ...fatal,
+    ...outcomes.flatMap(({ name, details }) => [
+      details.failed.length > 0
+        ? `${name}: ${details.failed.length} detail(s) failed: ${details.failed.map((f) => f.listed.item.slug).join(", ")}`
+        : "",
+      details.invalid.length > 0
+        ? `${name}: ${details.invalid.length} invalid: ${details.invalid.map((f) => f.listed.item.slug).join(", ")}`
+        : "",
+    ]),
+  ].filter(Boolean);
+
+  const failedRun = interrupted || fatal.length > 0;
+  if (db && run) {
     try {
-      result = await collect(client, options, () => stopping);
-    } finally {
-      process.off("SIGINT", onSigint);
-    }
-    stats.listCount = result.listed.length;
-    stats.detailCount = result.details.length;
-
-    const processed = processDetails(result.details, runStartedAt);
-    stats.noLocation = processed.noLocation.length;
-
-    const complete = !partial && !result.interrupted && result.failed.length === 0;
-    if (db) {
-      stats.upserted = await db.upsertListings(processed.rows);
-      // Seen in a search but not upserted: keep them from being soft-deleted.
-      await db.markSeen(
-        [...processed.invalid, ...result.failed].map(({ listing }) => listing.id),
-        runStartedAt,
-      );
-      if (complete) stats.softDeleted = await db.softDeleteMissing(runStartedAt, searchKeys);
-    }
-
-    const problems = [
-      result.interrupted ? "interrupted (SIGINT)" : "",
-      result.failed.length > 0
-        ? `${result.failed.length} detail(s) failed: ${result.failed.map((f) => f.listing.slug).join(", ")}`
-        : "",
-      processed.invalid.length > 0
-        ? `${processed.invalid.length} invalid: ${processed.invalid.map((f) => f.listing.slug).join(", ")}`
-        : "",
-    ].filter(Boolean);
-    if (db && run) {
       await db.finishRun(run.id, {
-        status: result.interrupted ? "failed" : "success",
+        status: failedRun ? "failed" : "success",
         stats,
         error: problems.length > 0 ? problems.join("; ") : undefined,
       });
+    } catch (error) {
+      console.error(`[scrape] could not record the run: ${describeError(error)}`);
+      fatal.push(`finishRun: ${describeError(error)}`);
     }
-    if (db && !result.interrupted) await revalidate();
+  }
+  if (db && !interrupted && outcomes.length > 0) await revalidate();
 
-    const fromCache = result.details.filter((d) => d.fetched.fromCache).length;
-    const status = result.interrupted
-      ? "INTERRUPTED (partial)"
+  const status = interrupted
+    ? "INTERRUPTED (partial)"
+    : fatal.length > 0
+      ? "FAILED"
       : partial
         ? "done (partial)"
         : "done";
+  console.log(
+    `[scrape] ${status} in ${formatDuration(Date.now() - started)}` +
+      (run ? ` · scrape_runs #${run.id}` : ""),
+  );
+  for (const {
+    name,
+    searchKeys: keys,
+    collected,
+    details,
+    upserted,
+    softDeleted,
+    stats: net,
+  } of outcomes) {
+    const count = (key: string) => collected.listed.filter((l) => l.searches.includes(key)).length;
     console.log(
-      `[scrape] ${status} in ${formatDuration(Date.now() - started)} — ` +
-        `searches: ${searchKeys.map((k) => `${k}(${result.listed.filter((l) => l.searches.includes(k)).length})`).join(" ")} · ` +
-        `details: ${result.details.length} (cache ${fromCache}, net ${result.details.length - fromCache}) · ` +
-        `upserted ${db ? stats.upserted : "skipped (dry run)"} · no-location ${stats.noLocation} · ` +
-        `soft-deleted ${stats.softDeleted} · gone ${result.gone.length} · invalid ${processed.invalid.length} · ` +
-        `failed ${result.failed.length}`,
+      `[scrape] ${name} — searches: ${keys.map((k) => `${k}(${count(k)})`).join(" ")} · ` +
+        `details: ${details.fetched} (cache ${details.fromCache}, net ${details.fetched - details.fromCache}) · ` +
+        `upserted ${db ? upserted : "skipped (dry run)"} · no-location ${details.noLocation.length} · ` +
+        `soft-deleted ${softDeleted} · gone ${details.gone.length} · invalid ${details.invalid.length} · ` +
+        `failed ${details.failed.length}`,
     );
-    console.log(
-      `[scrape] network requests ${client.stats.networkRequests} · cache hits ${client.stats.cacheHits} · ` +
-        `build id refreshes ${client.stats.buildIdRefreshes} · html fallbacks ${client.stats.htmlFallbacks}` +
-        (run ? ` · scrape_runs #${run.id}` : ""),
-    );
-    for (const problem of problems) console.log(`[scrape] note: ${problem}`);
-
-    if (result.interrupted) return 130;
-    return result.failed.length > 0 ? 1 : 0;
-  } catch (error) {
-    console.error(
-      `[scrape] FAILED in ${formatDuration(Date.now() - started)}: ${describeError(error)}`,
-    );
-    if (db && run) {
-      try {
-        await db.finishRun(run.id, { status: "failed", stats, error: describeError(error) });
-      } catch (finishError) {
-        console.error(`[scrape] could not record the failed run: ${describeError(finishError)}`);
-      }
-    }
-    return 1;
+    console.log(`[scrape] ${name} — ${formatStats(net)}`);
   }
+  for (const problem of problems) console.log(`[scrape] note: ${problem}`);
+
+  if (interrupted) return 130;
+  const failedDetails = outcomes.some((o) => o.details.failed.length > 0);
+  return fatal.length > 0 || failedDetails ? 1 : 0;
 }
 
 const isEntrypoint = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;

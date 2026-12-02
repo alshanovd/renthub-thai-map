@@ -6,7 +6,9 @@ import { describe, expect, it } from "vitest";
 import { parseListingPageProps, SearchPageSchema } from "./schemas";
 
 const fixture = (name: string) =>
-  JSON.parse(readFileSync(path.join(import.meta.dirname, "__fixtures__", name), "utf8")) as {
+  JSON.parse(
+    readFileSync(path.join(import.meta.dirname, "../../__fixtures__/renthub", name), "utf8"),
+  ) as {
     pageProps: Record<string, unknown>;
   };
 
@@ -30,6 +32,26 @@ describe("schemas", () => {
     expect(result.data.slug).toBe("smith-residence-chiang-mai");
     expect(result.data).not.toHaveProperty("__typename");
     expect(result.data).not.toHaveProperty("userId");
+  });
+
+  it("parses short-term prices of a short search page and a detail", () => {
+    const search = SearchPageSchema.parse(fixture("search-page-short.json").pageProps);
+    expect(search.listings[0]).toMatchObject({ apartmentIsHotel: true });
+    expect(search.listings[0]?.price.shortTerm?.sixMonth).toEqual({
+      shortContract: true,
+      minPrice: 6600,
+      maxPrice: 6600,
+    });
+
+    const result = parseListingPageProps(fixture("listing-detail-short.json").pageProps);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data.price.shortTerm).toMatchObject({ shortContract: true, minPrice: 6600 });
+    expect(result.data.rooms?.[0]?.price?.shortTerm).toEqual({
+      oneMonth: 10000,
+      threeMonth: 8000,
+      sixMonth: 6600,
+    });
   });
 
   it("reports a useful path for a mutated fixture", () => {

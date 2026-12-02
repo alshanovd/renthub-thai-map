@@ -1,16 +1,10 @@
-import { readFileSync } from "node:fs";
-import path from "node:path";
-
 import { describe, expect, it } from "vitest";
 
-import {
-  formatDuration,
-  parseCliArgs,
-  processDetails,
-  UsageError,
-  type DetailResult,
-} from "./index";
-import { SEARCHES } from "./searches";
+import { formatDuration, parseCliArgs, UsageError } from "./index";
+import { SOURCES } from "./sources";
+
+const planKeys = (argv: string[]) =>
+  parseCliArgs(argv).plan.map((p) => [p.source.name, p.searches.map((s) => s.key)]);
 
 describe("parseCliArgs", () => {
   it("has the documented defaults", () => {
@@ -20,9 +14,10 @@ describe("parseCliArgs", () => {
       offline: false,
       dryRun: false,
       concurrency: 2,
-      searches: [...SEARCHES],
+      plan: SOURCES.map((source) => ({ source, searches: [...source.searches] })),
       help: false,
     });
+    expect(planKeys([])).toContainEqual(["renthub", ["daily", "monthly", "short"]]);
   });
 
   it("parses every flag", () => {
@@ -34,6 +29,8 @@ describe("parseCliArgs", () => {
       "--offline",
       "--dry-run",
       "--concurrency=3",
+      "--source",
+      "renthub",
       "--search",
       "daily",
       "--help",
@@ -46,7 +43,17 @@ describe("parseCliArgs", () => {
       concurrency: 3,
       help: true,
     });
-    expect(options.searches.map((s) => s.key)).toEqual(["daily"]);
+    expect(planKeys(["--search", "daily"])).toEqual([["renthub", ["daily"]]]);
+  });
+
+  it("accepts repeated and comma-separated --search / --source values", () => {
+    expect(planKeys(["--search", "short,daily"])).toEqual([["renthub", ["daily", "short"]]]);
+    expect(planKeys(["--search", "monthly", "--search", "short"])).toEqual([
+      ["renthub", ["monthly", "short"]],
+    ]);
+    expect(planKeys(["--source", "renthub,renthub"])).toEqual([
+      ["renthub", ["daily", "monthly", "short"]],
+    ]);
   });
 
   it("rejects bad values and unknown flags", () => {
@@ -54,57 +61,8 @@ describe("parseCliArgs", () => {
     expect(() => parseCliArgs(["--limit", "abc"])).toThrow(UsageError);
     expect(() => parseCliArgs(["--concurrency", "1.5"])).toThrow(UsageError);
     expect(() => parseCliArgs(["--search", "weekly"])).toThrow(/unknown --search/);
+    expect(() => parseCliArgs(["--source", "airbnb"])).toThrow(/unknown --source/);
     expect(() => parseCliArgs(["--nope"])).toThrow(UsageError);
-  });
-});
-
-describe("processDetails", () => {
-  const raw = JSON.parse(
-    readFileSync(path.join(import.meta.dirname, "__fixtures__", "listing-detail.json"), "utf8"),
-  ) as { pageProps: { listing: Record<string, unknown> } };
-  const now = new Date("2026-10-12T00:00:00.000Z");
-  const detail = (i: number, valid: boolean): DetailResult => {
-    const listing = { ...structuredClone(raw.pageProps.listing), id: String(i), slug: `l-${i}` };
-    if (!valid) delete (listing as { price?: unknown }).price;
-    return {
-      listing: { id: String(i), slug: `l-${i}`, searches: ["daily"] },
-      fetched: { pageProps: { listing }, fromCache: true, url: "x", fetchedAt: now.toISOString() },
-    };
-  };
-
-  it("maps valid details and skips up to 10% invalid ones", () => {
-    const lines: string[] = [];
-    const details = Array.from({ length: 10 }, (_, i) => detail(i, i !== 3));
-    const result = processDetails(details, now, (line) => lines.push(line));
-    expect(result.rows).toHaveLength(9);
-    expect(result.invalid.map((x) => x.listing.slug)).toEqual(["l-3"]);
-    expect(lines.join("\n")).toMatch(/WARN invalid listing l-3: listing\.price/);
-  });
-
-  it("aborts when more than 10% are invalid", () => {
-    const details = Array.from({ length: 10 }, (_, i) => detail(i, i > 1));
-    expect(() => processDetails(details, now, () => {})).toThrow(
-      /2\/10 listings failed validation/,
-    );
-  });
-
-  it("keeps one row when two slugs resolve to the same listing", () => {
-    const a = detail(1, true);
-    const b = detail(2, true);
-    (b.fetched.pageProps.listing as { id: string }).id = "1";
-    b.listing.searches = ["monthly" as never];
-    const result = processDetails([a, b], now, () => {});
-    expect(result.rows).toHaveLength(1);
-    expect(result.rows[0]?.sourceSearches).toEqual(["daily", "monthly"]);
-  });
-
-  it("counts listings without a location", () => {
-    const noLoc = detail(1, true);
-    (noLoc.fetched.pageProps.listing as { location: unknown }).location = null;
-    const lines: string[] = [];
-    const result = processDetails([noLoc, detail(2, true)], now, (line) => lines.push(line));
-    expect(result.noLocation.map((l) => l.slug)).toEqual(["l-1"]);
-    expect(lines).toContain("[scrape] WARN no location: l-1");
   });
 });
 

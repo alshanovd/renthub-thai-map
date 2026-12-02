@@ -1,6 +1,7 @@
 import type { PriceRange } from "@/lib/db/schema";
+import type { ListingSource } from "@/lib/db/sources";
 
-export type { PriceRange };
+export type { ListingSource, PriceRange };
 
 /** Which price the UI is searching/sorting by: `day` (daily) or `month` (monthly). */
 export type PriceMode = "day" | "month";
@@ -8,16 +9,18 @@ export type PriceMode = "day" | "month";
 /** One listing as sent to the client. Keep it lean: it is shipped for every listing. */
 export type ListingSummary = {
   id: string;
+  /** Which site the listing comes from (image CDN and page URL depend on it). */
+  source: ListingSource;
   slug: string;
   name: string;
   district: string | null;
   subdistrict: string | null;
-  /** Null lat/lng means renthub has no location for this listing. */
+  /** Null lat/lng means the source has no location for this listing. */
   lat: number | null;
   lng: number | null;
   daily: PriceRange;
   monthly: PriceRange;
-  /** CDN path (see `thumbUrl` / `fullUrl` in `@/lib/images`). */
+  /** CDN path of `source`'s CDN (see `thumbUrl` / `fullUrl` in `@/lib/images`). */
   cover: string | null;
   /** CDN paths, ordered by renthub's position. */
   pictures: string[];

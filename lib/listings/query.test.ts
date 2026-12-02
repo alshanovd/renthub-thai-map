@@ -4,6 +4,7 @@ import { toListingSummary } from "./query";
 
 const base = {
   id: "123",
+  source: "renthub" as const,
   slug: "some-place",
   name: "Some Place",
   district: "Muang Chiang Mai",
@@ -27,6 +28,7 @@ describe("toListingSummary", () => {
   it("maps a full row", () => {
     expect(toListingSummary(base)).toEqual({
       id: "123",
+      source: "renthub",
       slug: "some-place",
       name: "Some Place",
       district: "Muang Chiang Mai",

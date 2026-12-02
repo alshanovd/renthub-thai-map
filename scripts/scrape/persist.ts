@@ -4,7 +4,7 @@
  */
 import {
   and,
-  arrayOverlaps,
+  arrayContained,
   eq,
   getTableColumns,
   inArray,
@@ -15,7 +15,14 @@ import {
 } from "drizzle-orm";
 
 import { getDb, type Db } from "@/lib/db/client";
-import { listings, scrapeRuns, type NewListing, type ScrapeRunStatus } from "@/lib/db/schema";
+import {
+  listings,
+  scrapeRuns,
+  type ListingSource,
+  type NewListing,
+  type ScrapeRunKind,
+  type ScrapeRunStatus,
+} from "@/lib/db/schema";
 
 export const UPSERT_CHUNK_SIZE = 100;
 
@@ -35,16 +42,55 @@ export interface StartedRun {
 /** Columns never overwritten by an upsert. */
 const KEEP_ON_UPDATE = new Set<string>(["id", "firstSeenAt", "sourceSearches", "deletedAt"]);
 
-/** `ON CONFLICT DO UPDATE SET` for every column except id/first_seen_at, merging searches. */
-function upsertSet(): Record<string, SQL> {
+/** `array['a', 'b']::text[]` (a drizzle array param would expand to a `($1, $2)` list). */
+const textArray = (values: readonly string[]): SQL =>
+  sql`array[${sql.join(
+    values.map((value) => sql`${value}`),
+    sql`, `,
+  )}]::text[]`;
+
+/**
+ * New `source_searches`: the run's `seen` searches replace the old keys of the searches the run
+ * covered (`scope`); keys of searches outside the scope are kept. Sorted, de-duplicated.
+ */
+export function replaceSearchesSql(seen: SQL, scope: readonly string[]): SQL {
+  return sql`array(select s from unnest(${listings.sourceSearches}) as s where not (s = any(${textArray(scope)})) union select unnest(${seen}) order by 1)`;
+}
+
+/** `ON CONFLICT DO UPDATE SET` for every column except id/first_seen_at; undeletes the row. */
+function upsertSet(scope: readonly string[]): Record<string, SQL> {
   const set: Record<string, SQL> = {};
   for (const [key, column] of Object.entries(getTableColumns(listings))) {
     if (KEEP_ON_UPDATE.has(key)) continue;
     set[key] = sql.raw(`excluded."${column.name}"`);
   }
-  set.sourceSearches = sql`array(select distinct s from unnest(${listings.sourceSearches} || excluded.source_searches) as s order by s)`;
+  set.sourceSearches = replaceSearchesSql(sql.raw("excluded.source_searches"), scope);
   set.deletedAt = sql`null`;
   return set;
+}
+
+/**
+ * Where-clause of `softDeleteMissing`: active rows of `source` not seen since `runStartedAt`
+ * whose every current search was covered by the run (`source_searches <@ searchKeys`), so a run
+ * of some searches never deletes a listing that may still be in another one.
+ */
+export function softDeleteMissingWhere(
+  runStartedAt: Date,
+  source: ListingSource,
+  searchKeys: readonly string[],
+): SQL {
+  return and(
+    isNull(listings.deletedAt),
+    eq(listings.source, source),
+    lt(listings.lastSeenAt, runStartedAt),
+    arrayContained(listings.sourceSearches, [...searchKeys]),
+  ) as SQL;
+}
+
+/** A listing seen in a search whose detail was not upserted this run. */
+export interface SeenListing {
+  id: string;
+  searches: readonly string[];
 }
 
 export function createPersistence(db: Db = getDb()) {
@@ -53,18 +99,28 @@ export function createPersistence(db: Db = getDb()) {
    * from it) rather than by Postgres `now()` (microseconds), so `last_seen_at < started_at` is
    * false for every row seen in this run.
    */
-  async function startRun(searches: readonly string[], partial: boolean): Promise<StartedRun> {
+  async function startRun(
+    searches: readonly string[],
+    partial: boolean,
+    kind: ScrapeRunKind = "full",
+  ): Promise<StartedRun> {
     const [run] = await db
       .insert(scrapeRuns)
-      .values({ status: "running", searches: [...searches], partial, startedAt: new Date() })
+      .values({ status: "running", kind, searches: [...searches], partial, startedAt: new Date() })
       .returning({ id: scrapeRuns.id, startedAt: scrapeRuns.startedAt });
     if (!run) throw new Error("failed to insert scrape_runs row");
     return run;
   }
 
-  /** Upserts in chunks of 100; returns the number of rows written. */
-  async function upsertListings(rows: readonly NewListing[]): Promise<number> {
-    const set = upsertSet();
+  /**
+   * Upserts in chunks of 100; returns the number of rows written. `scope` = the search keys this
+   * run covered: `source_searches` is replaced within it (default: the rows' own searches only).
+   */
+  async function upsertListings(
+    rows: readonly NewListing[],
+    scope: readonly string[] = [...new Set(rows.flatMap((row) => row.sourceSearches ?? []))],
+  ): Promise<number> {
+    const set = upsertSet(scope);
     let written = 0;
     for (let i = 0; i < rows.length; i += UPSERT_CHUNK_SIZE) {
       const chunk = rows.slice(i, i + UPSERT_CHUNK_SIZE);
@@ -79,35 +135,54 @@ export function createPersistence(db: Db = getDb()) {
   }
 
   /**
-   * Bumps `last_seen_at` for listings seen in a search whose detail couldn't be used this run
-   * (validation/network failure), so they are not mistaken for removed listings.
+   * Bumps `last_seen_at` and replaces `source_searches` (within `scope`, as in `upsertListings`)
+   * for listings seen in a search whose detail wasn't upserted this run (validation/network
+   * failure, or not re-fetched by a refresh), so they are not mistaken for removed listings.
+   * `undelete` also clears `deleted_at`. One statement per distinct search set.
    */
-  async function markSeen(ids: readonly string[], seenAt: Date): Promise<void> {
-    if (ids.length === 0) return;
-    await db
-      .update(listings)
-      .set({ lastSeenAt: seenAt })
-      .where(inArray(listings.id, [...ids]));
+  async function markSeen(
+    seen: readonly SeenListing[],
+    seenAt: Date,
+    scope: readonly string[],
+    options: { undelete?: boolean } = {},
+  ): Promise<void> {
+    const groups = new Map<string, { searches: string[]; ids: string[] }>();
+    for (const { id, searches } of seen) {
+      const sorted = [...new Set(searches)].toSorted();
+      const key = sorted.join("\u0000");
+      const group = groups.get(key) ?? { searches: sorted, ids: [] };
+      group.ids.push(id);
+      groups.set(key, group);
+    }
+    for (const { searches, ids } of groups.values()) {
+      for (let i = 0; i < ids.length; i += UPSERT_CHUNK_SIZE) {
+        await db
+          .update(listings)
+          .set({
+            lastSeenAt: seenAt,
+            sourceSearches: replaceSearchesSql(textArray(searches), scope),
+            ...(options.undelete ? { deletedAt: null } : {}),
+          })
+          .where(inArray(listings.id, ids.slice(i, i + UPSERT_CHUNK_SIZE)));
+      }
+    }
   }
 
   /**
-   * Soft-deletes listings of these searches not seen since `runStartedAt`. Call only after a
-   * complete (non-partial, uninterrupted, no failed pages) run.
+   * Soft-deletes `source`'s listings not seen since `runStartedAt` (see `softDeleteMissingWhere`).
+   * Call only when every search in `searchKeys` completed (non-partial, uninterrupted, no failed
+   * pages or details).
    */
   async function softDeleteMissing(
     runStartedAt: Date,
+    source: ListingSource,
     searchKeys: readonly string[],
   ): Promise<number> {
+    if (searchKeys.length === 0) return 0;
     const result = await db
       .update(listings)
       .set({ deletedAt: sql`now()` })
-      .where(
-        and(
-          isNull(listings.deletedAt),
-          lt(listings.lastSeenAt, runStartedAt),
-          arrayOverlaps(listings.sourceSearches, [...searchKeys]),
-        ),
-      )
+      .where(softDeleteMissingWhere(runStartedAt, source, searchKeys))
       .returning({ id: listings.id });
     return result.length;
   }

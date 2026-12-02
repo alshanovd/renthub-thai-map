@@ -122,7 +122,7 @@ function LoadedCard({
       onMouseLeave={onMouseLeave}
     >
       <div className="relative">
-        <PhotoCarousel listingId={id} pictures={listing.pictures} />
+        <PhotoCarousel listingId={id} source={listing.source} pictures={listing.pictures} />
         <button
           type="button"
           aria-label={favorite ? "Remove from favorites" : "Add to favorites"}
@@ -164,7 +164,7 @@ function LoadedCard({
         </p>
         {rooms ? <p className="text-muted-foreground">{rooms}</p> : null}
         <a
-          href={listingUrl(listing.slug)}
+          href={listingUrl(listing)}
           target="_blank"
           rel="noopener noreferrer"
           className="mt-0.5 w-fit font-medium text-rose-700 hover:underline"

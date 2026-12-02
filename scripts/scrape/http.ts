@@ -1,6 +1,7 @@
 /**
- * Polite HTTP layer for renthub: a global limiter (concurrency + jittered gap between request
- * starts) and retries on network errors, 408, 429 and 5xx.
+ * Polite HTTP layer for the scraped sites: one limiter per host (concurrency + jittered gap
+ * between request starts), so different sites are fetched in parallel while each one sees the
+ * same polite rate; retries on network errors, 408, 429 and 5xx.
  */
 
 export const USER_AGENT =
@@ -97,8 +98,30 @@ export function createLimiter(options: LimiterOptions = {}): Limiter {
   };
 }
 
+/** One `Limiter` per host, each created lazily with the same options. */
+export interface HostLimiters {
+  forHost(host: string): Limiter;
+  forUrl(url: string): Limiter;
+}
+
+export function createHostLimiters(options: LimiterOptions = {}): HostLimiters {
+  const byHost = new Map<string, Limiter>();
+  const forHost = (host: string) => {
+    let limiter = byHost.get(host);
+    if (!limiter) {
+      limiter = createLimiter(options);
+      byHost.set(host, limiter);
+    }
+    return limiter;
+  };
+  return { forHost, forUrl: (url) => forHost(new URL(url).host) };
+}
+
 export interface FetchOptions {
+  /** A fixed limiter for every request (tests); otherwise `limiters` picks one per host. */
   limiter?: Limiter;
+  /** Per-host limiters; defaults to a process-wide set (concurrency 2, 250–450 ms gap). */
+  limiters?: HostLimiters;
   /** Total attempts, including the first one. */
   maxAttempts?: number;
   sleep?: Sleep;
@@ -126,7 +149,7 @@ export function parseRetryAfter(value: string | null, now = Date.now()): number 
   return Math.max(0, date - now);
 }
 
-const defaultLimiter = createLimiter();
+const defaultLimiters = createHostLimiters();
 
 async function request(
   url: string,
@@ -134,7 +157,7 @@ async function request(
   options: FetchOptions,
 ): Promise<FetchResult<string>> {
   const {
-    limiter = defaultLimiter,
+    limiter = (options.limiters ?? defaultLimiters).forUrl(url),
     maxAttempts = 3,
     sleep = defaultSleep,
     random = Math.random,

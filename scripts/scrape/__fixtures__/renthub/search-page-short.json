@@ -1,0 +1,121 @@
+{
+  "pageProps": {
+    "rentalType": "MONTHLY",
+    "shortTerm": "SIX_MONTH",
+    "listings": [
+      {
+        "__typename": "ListingSearchResultConsumerType",
+        "id": "68193",
+        "slug": "rimnahome-181",
+        "name": "Rimnahome 181",
+        "price": {
+          "__typename": "SearchListingPriceType",
+          "monthly": {
+            "__typename": "MonthlyPriceType",
+            "minPrice": 6000,
+            "maxPrice": 10000,
+            "type": "AMOUNT"
+          },
+          "daily": {
+            "__typename": "DailyPriceType",
+            "minPrice": 900,
+            "maxPrice": 1200,
+            "type": "AMOUNT"
+          },
+          "shortTerm": {
+            "__typename": "ShortTermPriceType",
+            "shortContract": true,
+            "minPrice": 6600,
+            "maxPrice": 10000,
+            "oneMonth": {
+              "__typename": "ShortTermPriceByType",
+              "shortContract": true,
+              "minPrice": 10000,
+              "maxPrice": 10000
+            },
+            "threeMonth": {
+              "__typename": "ShortTermPriceByType",
+              "shortContract": true,
+              "minPrice": 8000,
+              "maxPrice": 8000
+            },
+            "sixMonth": {
+              "__typename": "ShortTermPriceByType",
+              "shortContract": true,
+              "minPrice": 6600,
+              "maxPrice": 6600
+            }
+          }
+        },
+        "province": "Chiang Mai",
+        "district": "Mae Taeng",
+        "subdistrict": "Khi Lek",
+        "coverPicture": "/listing_picture/202611/20261111/m4Wtwp8nr85Tynb3AaQ4.jpg",
+        "apartmentIsHotel": true,
+        "propertyType": "APARTMENT",
+        "updatedAt": "2026-11-18T02:31:19.159Z",
+        "refreshedAt": "2026-09-15T02:09:48.895Z"
+      },
+      {
+        "__typename": "ListingSearchResultConsumerType",
+        "id": "25035",
+        "slug": "devavill",
+        "name": "Devavill",
+        "price": {
+          "__typename": "SearchListingPriceType",
+          "monthly": {
+            "__typename": "MonthlyPriceType",
+            "minPrice": 4500,
+            "maxPrice": 6000,
+            "type": "AMOUNT"
+          },
+          "daily": {
+            "__typename": "DailyPriceType",
+            "minPrice": 0,
+            "maxPrice": 0,
+            "type": "NO_DAILY_RENTAL"
+          },
+          "shortTerm": {
+            "__typename": "ShortTermPriceType",
+            "shortContract": true,
+            "minPrice": 6000,
+            "maxPrice": 6000,
+            "oneMonth": {
+              "__typename": "ShortTermPriceByType",
+              "shortContract": true,
+              "minPrice": 6000,
+              "maxPrice": 6000
+            },
+            "threeMonth": {
+              "__typename": "ShortTermPriceByType",
+              "shortContract": false,
+              "minPrice": null,
+              "maxPrice": null
+            },
+            "sixMonth": {
+              "__typename": "ShortTermPriceByType",
+              "shortContract": false,
+              "minPrice": null,
+              "maxPrice": null
+            }
+          }
+        },
+        "province": "Chiang Mai",
+        "district": "Muang Chiang Mai",
+        "subdistrict": "Chang Klan",
+        "coverPicture": "/listing_picture/201912/20191206/UujDqZtmmU91epCKkt2t.jpg",
+        "apartmentIsHotel": false,
+        "propertyType": "APARTMENT",
+        "updatedAt": "2026-12-02T03:29:19.844Z",
+        "refreshedAt": "2026-12-02T03:29:19.844Z"
+      }
+    ],
+    "pagination": {
+      "__typename": "PaginationType",
+      "page": 1,
+      "perPage": 40,
+      "totalCount": 60,
+      "totalPages": 2
+    }
+  }
+}

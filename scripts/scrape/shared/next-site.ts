@@ -1,21 +1,20 @@
 /**
- * renthub client: Next.js data routes (`/_next/data/<buildId>/...json`) with an on-disk cache,
- * build-ID refresh on 404 and an HTML `__NEXT_DATA__` fallback. Returns raw, unvalidated
- * `pageProps` (zod validation happens in the parsing step).
+ * Generic client for a Next.js pages-router site (renthub, propertyhub): reads `pageProps` from
+ * the data routes (`/_next/data/<buildId>/<locale>/<path>.json`) with an optional on-disk cache,
+ * a build-ID refresh on 404 and an HTML `__NEXT_DATA__` fallback. Returns raw, unvalidated
+ * `pageProps` with every `contactInformation` key removed (zod validation happens later).
  */
-import { createCache, type ResponseCache } from "./cache";
+import type { ResponseCache } from "../cache";
 import {
-  createLimiter,
+  createHostLimiters,
   fetchJson,
   fetchText,
   HttpError,
   type FetchOptions,
+  type HostLimiters,
   type Limiter,
   type Sleep,
-} from "./http";
-import type { Search } from "./searches";
-
-export const BASE_URL = "https://www.renthub.in.th";
+} from "../http";
 
 export type PageProps = Record<string, unknown>;
 
@@ -24,15 +23,8 @@ export interface Fetched {
   fromCache: boolean;
   /** The URL the data came from (data route, HTML page, or the cached entry's URL). */
   url: string;
-  /** ISO time the data was fetched from renthub (the cache entry's time for cache hits). */
+  /** ISO time the data was fetched from the site (the cache entry's time for cache hits). */
   fetchedAt?: string;
-}
-
-export interface SearchPage extends Fetched {
-  page: number;
-  listings: Array<{ id: string; slug: string }>;
-  totalPages: number;
-  totalCount: number;
 }
 
 /** No usable data in the cache while running `--offline`. */
@@ -54,7 +46,7 @@ export class EmptyResultError extends Error {
   }
 }
 
-/** renthub redirected instead of returning the page (typically a removed listing). */
+/** The site redirected (or said `notFound`) instead of returning the page: a removed listing. */
 export class ListingGoneError extends Error {
   constructor(
     readonly url: string,
@@ -70,7 +62,7 @@ const NEXT_DATA_RE = /<script[^>]*\bid="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>
 
 export function extractBuildId(html: string): string {
   const match = BUILD_ID_RE.exec(html);
-  if (!match?.[1]) throw new Error("buildId not found in renthub HTML");
+  if (!match?.[1]) throw new Error("buildId not found in the page HTML");
   return match[1];
 }
 
@@ -95,73 +87,62 @@ export function stripContactInformation<T>(value: T): T {
   return out as T;
 }
 
-export function searchCacheKey(search: Search, page: number): string {
-  return `search/${search.key}/${search.zone}/page-${page}`;
-}
-
-export function listingCacheKey(slug: string): string {
-  return `listing/${slug}`;
-}
-
-/** Light structural read of a search page; full validation happens later with zod. */
-export function readSearchPage(pageProps: PageProps, url: string) {
-  const { listings, pagination } = pageProps;
-  if (!Array.isArray(listings)) throw new Error(`${url}: pageProps.listings is not an array`);
-  if (!isRecord(pagination)) throw new Error(`${url}: pageProps.pagination is missing`);
-  const totalPages = Number(pagination.totalPages);
-  const totalCount = Number(pagination.totalCount);
-  return {
-    listings: listings.map((item: unknown, index) => {
-      if (!isRecord(item) || item.id == null || typeof item.slug !== "string") {
-        throw new Error(`${url}: listing #${index} has no id/slug`);
-      }
-      return { id: String(item.id), slug: item.slug };
-    }),
-    totalPages: Number.isFinite(totalPages) ? totalPages : 0,
-    totalCount: Number.isFinite(totalCount) ? totalCount : 0,
-  };
-}
-
-/** Throws unless a search page has listings when it should (never a silent `[]`). */
-export function assertSearchPageNotEmpty(page: number, pageProps: PageProps, url: string): void {
-  const { listings, totalPages } = readSearchPage(pageProps, url);
-  if (listings.length > 0) return;
-  if (page === 1) throw new EmptyResultError(url, "page 1 returned 0 listings");
-  if (page <= totalPages) {
-    throw new EmptyResultError(url, `page ${page} of ${totalPages} returned 0 listings`);
-  }
-}
-
-export interface RenthubStats {
+export interface NextSiteStats {
   networkRequests: number;
   cacheHits: number;
   buildIdRefreshes: number;
   htmlFallbacks: number;
 }
 
-export interface RenthubClientOptions {
-  cache?: ResponseCache;
+export interface NextSiteOptions {
+  /** e.g. `https://www.renthub.in.th` (no trailing slash). */
+  baseUrl: string;
+  /** Locale prefix of every path (default `en`). */
+  locale?: string;
+  /** Raw response cache; `null` disables caching (e.g. inside a Vercel function). */
+  cache: ResponseCache | null;
   /** Reuse cached responses younger than this. */
   maxAgeMs?: number;
   /** Cache only; never touch the network. */
   offline?: boolean;
+  /** A fixed limiter (tests); otherwise `limiters` (one limiter per host). */
   limiter?: Limiter;
+  limiters?: HostLimiters;
+  /** Concurrency of the per-host limiters created when neither `limiter` nor `limiters` is given. */
   concurrency?: number;
   sleep?: Sleep;
   log?: (line: string) => void;
 }
 
-export function createRenthubClient(options: RenthubClientOptions = {}) {
+export interface ObtainOptions {
+  /** Query string of the data route (without `?`). */
+  dataQuery: string;
+  /** Query string of the HTML fallback page (without `?`; may be empty). */
+  htmlQuery: string;
+  /** Throws to reject a response; rejected responses are not cached. */
+  validate?: (pageProps: PageProps, url: string) => void;
+}
+
+export function createNextSiteClient(options: NextSiteOptions) {
   const {
-    cache = createCache(),
+    baseUrl,
+    locale = "en",
+    cache,
     maxAgeMs = 12 * 60 * 60 * 1000,
     offline = false,
     sleep,
     log = () => {},
   } = options;
-  const limiter = options.limiter ?? createLimiter({ concurrency: options.concurrency, sleep });
-  const fetchOptions: FetchOptions = { limiter, sleep };
-  const stats: RenthubStats = {
+  const fetchOptions: FetchOptions = {
+    limiter: options.limiter,
+    limiters:
+      options.limiters ??
+      (options.limiter
+        ? undefined
+        : createHostLimiters({ concurrency: options.concurrency, sleep })),
+    sleep,
+  };
+  const stats: NextSiteStats = {
     networkRequests: 0,
     cacheHits: 0,
     buildIdRefreshes: 0,
@@ -181,8 +162,8 @@ export function createRenthubClient(options: RenthubClientOptions = {}) {
   let refreshing: Promise<string> | undefined;
 
   const loadBuildId = async () => {
-    if (offline) throw new Error("offline: cannot fetch the renthub build ID");
-    const { body } = await getText(`${BASE_URL}/en`);
+    if (offline) throw new Error(`offline: cannot fetch the build ID of ${baseUrl}`);
+    const { body } = await getText(`${baseUrl}/${locale}`);
     return extractBuildId(body);
   };
 
@@ -216,6 +197,9 @@ export function createRenthubClient(options: RenthubClientOptions = {}) {
     return refreshing;
   }
 
+  const dataUrl = (id: string, path: string, query: string) =>
+    `${baseUrl}/_next/data/${id}/${locale}/${path}.json${query ? `?${query}` : ""}`;
+
   async function fetchDataRoute(path: string, query: string): Promise<Fetched> {
     const once = async (id: string): Promise<Fetched> => {
       const url = dataUrl(id, path, query);
@@ -242,9 +226,9 @@ export function createRenthubClient(options: RenthubClientOptions = {}) {
     }
   }
 
-  async function fetchHtmlPage(path: string, search: string): Promise<Fetched> {
+  async function fetchHtmlPage(path: string, query: string): Promise<Fetched> {
     stats.htmlFallbacks++;
-    const url = `${BASE_URL}/en/${path}${search ? `?${search}` : ""}`;
+    const url = `${baseUrl}/${locale}/${path}${query ? `?${query}` : ""}`;
     const res = await getText(url);
     const finalPath = new URL(res.url || url).pathname;
     const wantedPath = new URL(url).pathname;
@@ -254,14 +238,12 @@ export function createRenthubClient(options: RenthubClientOptions = {}) {
     return { pageProps: extractNextDataPageProps(res.body), fromCache: false, url };
   }
 
-  async function obtain(
-    cacheKey: string,
-    path: string,
-    dataQuery: string,
-    htmlQuery: string,
-    validate: (pageProps: PageProps, url: string) => void = () => {},
-  ): Promise<Fetched> {
-    const cached = await cache.get<PageProps>(cacheKey, offline ? Infinity : maxAgeMs);
+  /**
+   * `pageProps` of `<locale>/<path>`: from the cache when fresh enough, else the data route,
+   * else the HTML page. `ListingGoneError` is thrown as is (no HTML fallback).
+   */
+  async function obtain(cacheKey: string, path: string, opts: ObtainOptions): Promise<Fetched> {
+    const cached = await cache?.get<PageProps>(cacheKey, offline ? Infinity : maxAgeMs);
     if (cached) {
       stats.cacheHits++;
       return {
@@ -275,48 +257,26 @@ export function createRenthubClient(options: RenthubClientOptions = {}) {
 
     let fetched: Fetched;
     try {
-      fetched = await fetchDataRoute(path, dataQuery);
+      fetched = await fetchDataRoute(path, opts.dataQuery);
     } catch (error) {
       if (error instanceof ListingGoneError) throw error;
       log(`[scrape] data route failed for ${cacheKey} (${errorMessage(error)}); trying HTML`);
-      fetched = await fetchHtmlPage(path, htmlQuery);
+      fetched = await fetchHtmlPage(path, opts.htmlQuery);
     }
 
     const pageProps = stripContactInformation(fetched.pageProps);
-    validate(pageProps, fetched.url);
+    opts.validate?.(pageProps, fetched.url);
     const fetchedAt = new Date().toISOString();
-    await cache.set(cacheKey, { url: fetched.url, fetchedAt, status: 200, body: pageProps });
+    await cache?.set(cacheKey, { url: fetched.url, fetchedAt, status: 200, body: pageProps });
     return { ...fetched, pageProps, fetchedAt };
   }
 
-  async function getSearchPage(search: Search, page: number): Promise<SearchPage> {
-    const path = `${search.rentalPath}/${search.zone}`;
-    const fetched = await obtain(
-      searchCacheKey(search, page),
-      path,
-      `id=${encodeURIComponent(search.zone)}&page=${page}`,
-      `page=${page}`,
-      (pageProps, url) => assertSearchPageNotEmpty(page, pageProps, url),
-    );
-    return { ...fetched, page, ...readSearchPage(fetched.pageProps, fetched.url) };
-  }
-
-  async function getListingDetail(slug: string): Promise<Fetched> {
-    const encoded = encodeURIComponent(slug);
-    return obtain(listingCacheKey(slug), encoded, `id=${encoded}`, "", (pageProps, url) => {
-      if (!isRecord(pageProps.listing)) throw new Error(`${url}: pageProps.listing is missing`);
-    });
-  }
-
-  return { getBuildId, refreshBuildId, getSearchPage, getListingDetail, stats };
+  return { getBuildId, refreshBuildId, obtain, stats };
 }
 
-export type RenthubClient = ReturnType<typeof createRenthubClient>;
+export type NextSiteClient = ReturnType<typeof createNextSiteClient>;
 
-const dataUrl = (id: string, path: string, query: string) =>
-  `${BASE_URL}/_next/data/${id}/en/${path}.json?${query}`;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 

@@ -2,8 +2,6 @@
 
 import { useCallback, useState } from "react";
 
-import { thumbUrl } from "@/lib/images";
-
 export type StepDirection = 1 | -1;
 
 /** `index` moved by `delta`, wrapping around at both ends (0 when there's nothing to show). */
@@ -39,11 +37,12 @@ export type PhotoStepper = {
 /**
  * Index of a single-image photo carousel over `pictures` (CDN paths), wrapping at both ends.
  * Each step also preloads the next picture in the same direction, so repeated clicks stay
- * instant. `urlFor` maps a path to the URL that the carousel shows (thumbnails by default).
+ * instant. `urlFor` maps a path to the URL that the carousel shows (e.g. `thumbUrlFor(source)`;
+ * keep it stable across renders).
  */
 export function usePhotoStepper(
   pictures: readonly string[],
-  urlFor: (path: string) => string = thumbUrl,
+  urlFor: (path: string) => string,
 ): PhotoStepper {
   const count = pictures.length;
   const [rawIndex, setIndex] = useState(0);

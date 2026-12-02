@@ -7,6 +7,7 @@ import { createCardLoader, fetchPins } from "./api-client";
 function card(id: string): ListingCard {
   return {
     id,
+    source: "renthub",
     slug: `slug-${id}`,
     name: `Listing ${id}`,
     district: null,

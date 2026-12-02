@@ -104,10 +104,10 @@ browser-process RSS figures. Measure `pnpm build && pnpm start` or the live site
 values are stored as plain config, so `vercel env pull .env.local` fills a fresh checkout (add
 `REVALIDATE_URL` by hand).
 
-## Adding monthly listings later
+## Sources and searches
 
-The scraper runs every search listed in `scripts/scrape/searches.ts`. To add renthub's monthly
-Chiang Mai search, uncomment the `monthly` entry there
-(`/en/apartment/chiang-mai`, `rentalType: "MONTHLY"`) and run `pnpm scrape`. Listings found by
-both searches are stored once, with both keys in `source_searches`. The app already filters and
-sorts by monthly prices in "Per month" mode.
+Each scraped site is a `Source` (`scripts/scrape/sources/types.ts`) registered in
+`scripts/scrape/sources/index.ts`. renthub runs three Chiang Mai searches (`daily`, `monthly` and
+`short` for short contracts); `pnpm scrape --source <name>` and `--search <key>` narrow a run.
+A listing found by several searches is stored once, and `source_searches` holds the searches it
+is currently in.

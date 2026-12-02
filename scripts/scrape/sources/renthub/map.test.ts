@@ -3,27 +3,31 @@ import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import { REDACTED } from "../../shared/redact";
 import {
-  normalizeLocation,
-  normalizePrice,
-  REDACTED,
-  redactContacts,
-  stripTypename,
+  mapRoomShortTerm,
+  mapShortTerm,
+  renthubPropertyType,
   toListingRow,
+  type ToRowOptions,
 } from "./map";
 import { ListingDetailSchema, parseListingPageProps, type ListingDetail } from "./schemas";
 
 const rawFixture = JSON.parse(
-  readFileSync(path.join(import.meta.dirname, "__fixtures__", "listing-detail.json"), "utf8"),
+  readFileSync(
+    path.join(import.meta.dirname, "../../__fixtures__/renthub/listing-detail.json"),
+    "utf8",
+  ),
 ) as { pageProps: { listing: Record<string, unknown> } };
 
 const rawListing = () => structuredClone(rawFixture.pageProps.listing);
 const parse = (listing: Record<string, unknown>): ListingDetail =>
   ListingDetailSchema.parse(listing);
 const NOW = new Date("2026-10-12T00:00:00.000Z");
+const DAILY: ToRowOptions = { searches: ["daily"], now: NOW };
 
 describe("toListingRow (smith-residence-chiang-mai)", () => {
-  const { row, noLocation } = toListingRow(parse(rawListing()), ["daily"], NOW);
+  const { row, noLocation } = toListingRow(parse(rawListing()), DAILY);
 
   it("maps identity, address and metadata", () => {
     expect(row).toMatchObject({
@@ -71,8 +75,14 @@ describe("toListingRow (smith-residence-chiang-mai)", () => {
       maxSize: 32,
       daily: { type: "AMOUNT", min: 750, max: 950 },
       monthly: { type: "AMOUNT", min: 9500, max: 9500 },
+      short: {
+        oneMonth: { type: "AMOUNT", min: 9500, max: 9500 },
+        threeMonth: { type: "AMOUNT", min: 9500, max: 9500 },
+        sixMonth: { type: "AMOUNT", min: 9500, max: 9500 },
+      },
       available: false,
     });
+    expect(row).toMatchObject({ shortType: "AMOUNT", shortMin: 9500, shortMax: 20000 });
   });
 
   it("keeps the first 5 nearby zones", () => {
@@ -98,47 +108,11 @@ describe("toListingRow (smith-residence-chiang-mai)", () => {
   });
 });
 
-describe("normalizePrice", () => {
-  it("keeps AMOUNT prices", () => {
-    expect(normalizePrice({ type: "AMOUNT", minPrice: 500, maxPrice: 700 })).toEqual({
-      type: "AMOUNT",
-      min: 500,
-      max: 700,
-    });
-    expect(normalizePrice({ type: "AMOUNT", minPrice: 500, maxPrice: 0 })).toEqual({
-      type: "AMOUNT",
-      min: 500,
-      max: 500,
-    });
-  });
-
-  it("nulls CALL / NO_DAILY_RENTAL and zero/null AMOUNT prices", () => {
-    expect(normalizePrice({ type: "CALL", minPrice: 0, maxPrice: 0 })).toEqual({
-      type: "CALL",
-      min: null,
-      max: null,
-    });
-    expect(normalizePrice({ type: "NO_DAILY_RENTAL", minPrice: null, maxPrice: null })).toEqual({
-      type: "NO_DAILY_RENTAL",
-      min: null,
-      max: null,
-    });
-    expect(normalizePrice({ type: "AMOUNT", minPrice: 0, maxPrice: 900 })).toEqual({
-      type: "AMOUNT",
-      min: null,
-      max: null,
-    });
-    expect(normalizePrice({ type: "AMOUNT", minPrice: null })).toEqual({
-      type: "AMOUNT",
-      min: null,
-      max: null,
-    });
-  });
-
+describe("prices", () => {
   it("maps a CALL daily price on the whole listing", () => {
     const listing = rawListing();
     (listing.price as { daily: unknown }).daily = { type: "CALL", minPrice: 0, maxPrice: 0 };
-    const { row } = toListingRow(parse(listing), ["daily"], NOW);
+    const { row } = toListingRow(parse(listing), DAILY);
     expect([row.dailyType, row.dailyMin, row.dailyMax]).toEqual(["CALL", null, null]);
   });
 });
@@ -151,10 +125,9 @@ describe("location", () => {
     ["swapped lat/lng", { lat: 98.98, lng: 18.78 }],
     ["null coordinates", { lat: null, lng: null }],
   ])("%s becomes no location", (_, location) => {
-    expect(normalizeLocation(location)).toBeNull();
     const listing = rawListing();
     listing.location = location;
-    const { row, noLocation } = toListingRow(parse(listing), ["daily"], NOW);
+    const { row, noLocation } = toListingRow(parse(listing), DAILY);
     expect(noLocation).toBe(true);
     expect([row.lat, row.lng]).toEqual([null, null]);
   });
@@ -170,7 +143,7 @@ describe("pictures", () => {
       { ...pictures[2], position: 2 },
     ];
     listing.coverPicture = null;
-    const { row } = toListingRow(parse(listing), ["daily"], NOW);
+    const { row } = toListingRow(parse(listing), DAILY);
     expect(row.pictures).toEqual([
       { path: pictures[1]?.pictureUrl, caption: null },
       { path: pictures[2]?.pictureUrl, caption: null },
@@ -193,7 +166,7 @@ describe("contact information", () => {
     const parsed = parseListingPageProps({ listing });
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
-    const json = JSON.stringify(toListingRow(parsed.data, ["daily"], NOW).row);
+    const json = JSON.stringify(toListingRow(parsed.data, DAILY).row);
     expect(json).not.toContain("contactInformation");
     expect(json).not.toContain("0812345678");
     expect(json).not.toContain("owner@example.com");
@@ -202,48 +175,110 @@ describe("contact information", () => {
   });
 });
 
-describe("stripTypename", () => {
-  it("removes __typename recursively, including in arrays", () => {
-    expect(stripTypename({ __typename: "A", a: [{ __typename: "B", b: 1 }], c: null })).toEqual({
-      a: [{ b: 1 }],
-      c: null,
-    });
-  });
-});
-
-describe("redactContacts", () => {
-  it.each([
-    ["Tel. 081-234-5678 (Khun A)", `Tel. ${REDACTED} (Khun A)`],
-    ["call 0812345678", `call ${REDACTED}`],
-    ["Fax: (+66) 53 123 456", `Fax: ${REDACTED}`],
-    ["+66 81 234 5678", REDACTED],
-    ["Phone: 02-026-6941", `Phone: ${REDACTED}`],
-    ["E-mail: owner.name@gmail.com", `E-mail: ${REDACTED}`],
-    ['<a href="mailto:a@b.co">a@b.co</a>', `<a href="mailto:${REDACTED}">${REDACTED}</a>`],
-    ["Line ID: @myhotel", `Line ID: ${REDACTED}`],
-    ["LINE : some.owner", `LINE : ${REDACTED}`],
-    ["Line ID  @ecoroom", `Line ID  ${REDACTED}`],
-    ["WeChat : pingping88", `WeChat : ${REDACTED}`],
-    ["add @698iudrh", `add ${REDACTED}`],
-    ["https://line.me/R/ti/p/@abc", REDACTED],
-  ])("redacts %s", (input, expected) => {
-    expect(redactContacts(input)).toBe(expected);
-  });
-
-  it.each([
-    "Price 3,500 - 12,000 baht",
-    "Open 09.00-18.00",
-    "Online booking, 5 minutes to Maya mall",
-    "Stay at Yantarasri @Nimman",
-    "Built in 2019, 32 sqm, floor 5",
-  ])("keeps %s", (input) => {
-    expect(redactContacts(input)).toBe(input);
-  });
-
+describe("redaction", () => {
   it("is applied to the description", () => {
     const listing = rawListing();
     listing.description = "<p>Contact Tel. 089-123-4567 or Line: @owner1</p>";
-    const { row } = toListingRow(parse(listing), ["daily"], NOW);
+    const { row } = toListingRow(parse(listing), DAILY);
     expect(row.description).toBe(`<p>Contact Tel. ${REDACTED} or Line: ${REDACTED}</p>`);
+  });
+});
+
+const term = (shortContract: boolean, price: number | null) => ({
+  shortContract,
+  minPrice: price,
+  maxPrice: price,
+});
+
+describe("source, property type and short-term prices", () => {
+  it("marks a renthub listing without short contracts", () => {
+    const listing = rawListing();
+    delete (listing.price as { shortTerm?: unknown }).shortTerm;
+    const { row } = toListingRow(parse(listing), DAILY);
+    expect(row).toMatchObject({
+      source: "renthub",
+      propertyType: "APARTMENT",
+      shortType: "NONE",
+      shortMin: null,
+      shortMax: null,
+      shortTerms: {},
+    });
+  });
+
+  it("maps a short-contract hotel (rimnahome-181)", () => {
+    const raw = JSON.parse(
+      readFileSync(
+        path.join(import.meta.dirname, "../../__fixtures__/renthub/listing-detail-short.json"),
+        "utf8",
+      ),
+    ) as { pageProps: { listing: Record<string, unknown> } };
+    const { row } = toListingRow(parse(raw.pageProps.listing), {
+      searches: ["monthly", "short"],
+      now: NOW,
+      isHotel: true,
+    });
+    expect(row).toMatchObject({
+      id: "68193",
+      source: "renthub",
+      propertyType: "HOTEL",
+      shortType: "AMOUNT",
+      shortMin: 6600,
+      shortMax: 10000,
+      shortTerms: {
+        oneMonth: { type: "AMOUNT", min: 10000, max: 10000 },
+        threeMonth: { type: "AMOUNT", min: 8000, max: 8000 },
+        sixMonth: { type: "AMOUNT", min: 6600, max: 6600 },
+      },
+      sourceSearches: ["monthly", "short"],
+    });
+    expect(row.rooms?.[0]?.short).toEqual({
+      oneMonth: { type: "AMOUNT", min: 10000, max: 10000 },
+      threeMonth: { type: "AMOUNT", min: 8000, max: 8000 },
+      sixMonth: { type: "AMOUNT", min: 6600, max: 6600 },
+    });
+    expect(JSON.stringify(row.shortTerms)).not.toContain("shortContract");
+  });
+
+  it("keeps only offered terms with an amount", () => {
+    expect(
+      mapShortTerm({
+        shortContract: true,
+        minPrice: 6000,
+        maxPrice: 6000,
+        oneMonth: term(true, 6000),
+        threeMonth: term(false, null),
+        sixMonth: term(true, 0),
+      }),
+    ).toEqual({
+      type: "AMOUNT",
+      min: 6000,
+      max: 6000,
+      terms: { oneMonth: { type: "AMOUNT", min: 6000, max: 6000 } },
+    });
+    const none = { type: "NONE", min: null, max: null, terms: {} };
+    expect(mapShortTerm(null)).toEqual(none);
+    expect(
+      mapShortTerm({ shortContract: false, oneMonth: term(true, 5000), sixMonth: null }),
+    ).toEqual(none);
+    expect(mapShortTerm({ shortContract: true, oneMonth: term(true, null) })).toEqual(none);
+  });
+
+  it("maps a room's flat short-term prices", () => {
+    expect(mapRoomShortTerm({ oneMonth: 6000, threeMonth: null, sixMonth: 0 })).toEqual({
+      oneMonth: { type: "AMOUNT", min: 6000, max: 6000 },
+    });
+    expect(mapRoomShortTerm({ oneMonth: null })).toBeUndefined();
+    expect(mapRoomShortTerm(undefined)).toBeUndefined();
+  });
+
+  it("prefers the detail's hotel flag, then the search item's", () => {
+    expect(renthubPropertyType(true)).toBe("HOTEL");
+    expect(renthubPropertyType(false)).toBe("APARTMENT");
+    expect(renthubPropertyType(null)).toBe("APARTMENT");
+    const listing = rawListing();
+    listing.apartmentIsHotel = true;
+    expect(toListingRow(parse(listing), { ...DAILY, isHotel: false }).row.propertyType).toBe(
+      "HOTEL",
+    );
   });
 });

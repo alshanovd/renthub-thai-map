@@ -12,7 +12,14 @@ import {
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 
-/** renthub price type: `AMOUNT` | `CALL` | `NO_DAILY_RENTAL` | other strings renthub may add. */
+import type { ListingSource } from "./sources";
+
+export { LISTING_SOURCES, PROPERTYHUB_ID_PREFIX, type ListingSource } from "./sources";
+
+/**
+ * Price type: `AMOUNT` | `CALL` | `NO_DAILY_RENTAL` | `NONE` (no short contract) | other strings
+ * a source may add.
+ */
 export type PriceType = string;
 
 /** A normalized price: `min`/`max` are null unless `type` is `AMOUNT`. */
@@ -28,6 +35,16 @@ export type ListingPicture = {
   caption: string | null;
 };
 
+/**
+ * Per-month prices of the short contracts a listing offers (renthub "short-term monthly"): only
+ * the terms on offer are present.
+ */
+export type ShortTerms = {
+  oneMonth?: PriceRange;
+  threeMonth?: PriceRange;
+  sixMonth?: PriceRange;
+};
+
 export type ListingRoom = {
   name: string | null;
   type: string | null;
@@ -35,8 +52,16 @@ export type ListingRoom = {
   maxSize: number | null;
   daily: PriceRange;
   monthly: PriceRange;
+  /** Short-contract prices of this room (absent when it offers none). */
+  short?: ShortTerms;
   available: boolean | null;
 };
+
+/**
+ * Kind of property: `APARTMENT` | `HOTEL` (renthub, from `apartmentIsHotel`) | `CONDO` | `HOME` |
+ * `BUSINESS` (propertyhub). Null until the listing is scraped again.
+ */
+export type PropertyType = "APARTMENT" | "HOTEL" | "CONDO" | "HOME" | "BUSINESS";
 
 export type NearbyZone = {
   name: string;
@@ -53,12 +78,18 @@ export type ListingAmenities = Record<string, boolean>;
 
 export type ScrapeRunStatus = "running" | "success" | "failed";
 
+/** `full`: `pnpm scrape` (every detail page). `refresh`: incremental refresh (cron). */
+export type ScrapeRunKind = "full" | "refresh";
+
 const tstz = (name: string) => timestamp(name, { withTimezone: true });
 
 export const listings = pgTable(
   "listings",
   {
+    /** renthub id, or `ph-<id>` for propertyhub (see `PROPERTYHUB_ID_PREFIX`). */
     id: text("id").primaryKey(),
+    source: text("source").$type<ListingSource>().notNull().default("renthub"),
+    propertyType: text("property_type").$type<PropertyType>(),
     slug: text("slug").notNull(),
     slugTh: text("slug_th"),
     name: text("name").notNull(),
@@ -71,7 +102,7 @@ export const listings = pgTable(
     street: text("street"),
     houseNumber: text("house_number"),
 
-    /** Null lat/lng means renthub has no location for this listing. */
+    /** Null lat/lng means the source has no location for this listing. */
     lat: doublePrecision("lat"),
     lng: doublePrecision("lng"),
 
@@ -81,6 +112,12 @@ export const listings = pgTable(
     monthlyType: text("monthly_type").notNull(),
     monthlyMin: integer("monthly_min"),
     monthlyMax: integer("monthly_max"),
+    /** `AMOUNT` when some short contract (1/3/6 months) has a price, else `NONE`. */
+    shortType: text("short_type").notNull().default("NONE"),
+    /** Per-month price range over the short contracts offered. */
+    shortMin: integer("short_min"),
+    shortMax: integer("short_max"),
+    shortTerms: jsonb("short_terms").$type<ShortTerms>().notNull().default({}),
 
     coverPicture: text("cover_picture"),
     pictures: jsonb("pictures").$type<ListingPicture[]>().notNull().default([]),
@@ -96,12 +133,15 @@ export const listings = pgTable(
     totalViews: integer("total_views"),
 
     /**
-     * Which searches this listing was seen in: `{daily}` today.
-     * Monthly scraping (`/en/apartment/chiang-mai`) will add `monthly` here later.
+     * The searches the listing is currently in (`daily`, `monthly`, `short`, propertyhub's
+     * `ph-*`). Replaced on every upsert, for the searches that run covered (a run of only some
+     * searches keeps the other keys).
      */
     sourceSearches: text("source_searches").array().notNull().default([]),
 
+    /** The source's (renthub's or propertyhub's) `updatedAt`; the name predates propertyhub. */
     renthubUpdatedAt: tstz("renthub_updated_at"),
+    /** The source's `refreshedAt` (bumped when the owner re-promotes the listing). */
     renthubRefreshedAt: tstz("renthub_refreshed_at"),
     detailFetchedAt: tstz("detail_fetched_at").notNull(),
     firstSeenAt: tstz("first_seen_at").notNull().defaultNow(),
@@ -112,6 +152,8 @@ export const listings = pgTable(
   (t) => [
     index("listings_deleted_at_idx").on(t.deletedAt),
     index("listings_daily_min_idx").on(t.dailyMin),
+    index("listings_monthly_min_idx").on(t.monthlyMin),
+    index("listings_short_min_idx").on(t.shortMin),
     /** Bbox lookups for `/api/pins`: active listings with a location only. */
     index("listings_active_lat_lng_idx")
       .on(t.lat, t.lng)
@@ -124,6 +166,7 @@ export const scrapeRuns = pgTable("scrape_runs", {
   startedAt: tstz("started_at").notNull().defaultNow(),
   finishedAt: tstz("finished_at"),
   status: text("status").$type<ScrapeRunStatus>().notNull().default("running"),
+  kind: text("kind").$type<ScrapeRunKind>().notNull().default("full"),
   searches: text("searches").array().notNull().default([]),
   /** True when the run used `--limit` (so soft deletes were skipped). */
   partial: boolean("partial").notNull().default(false),

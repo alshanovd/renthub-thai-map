@@ -21,6 +21,7 @@ const none: PriceRange = { type: "NO_DAILY_RENTAL", min: null, max: null };
 function listing(id: string, overrides: Partial<ListingSummary> = {}): ListingSummary {
   return {
     id,
+    source: "renthub",
     slug: `slug-${id}`,
     name: `Listing ${id}`,
     district: null,

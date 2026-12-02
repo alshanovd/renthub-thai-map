@@ -20,7 +20,7 @@ zod · vitest · oxlint + oxfmt · Vercel Hobby (region `sin1`).
 - Images are hotlinked from `https://bcdn.renthub.in.th`, never stored or proxied. Use plain `<img>`, not `next/image`.
 - Never store owners' contact info (`contactInformation`). Phones, e-mails and LINE ids that
   owners put in free text (description, names, captions) are replaced with `[contact removed]`
-  by `redactContacts` in `scripts/scrape/map.ts`. `description` is renthub's raw HTML.
+  by `redactContacts` in `scripts/scrape/shared/redact.ts`. `description` is renthub's raw HTML.
 - Schema changes only through drizzle-kit migrations in `drizzle/`.
 - Never load a whole scraped payload into context; use `jq` to extract fragments.
 - Never print or commit secrets; only `.env.example` is committed.
@@ -35,7 +35,9 @@ zod · vitest · oxlint + oxfmt · Vercel Hobby (region `sin1`).
   card loader), `lib/queries.ts` (TanStack Query hooks: `usePins`, `useCard`, `useCards`,
   `useNoLocation`), `components/providers.tsx` (QueryClient). Loaders: `components/ui-ext/`
   (`Spinner`, `LazyImage` for every lazily loaded photo).
-- `scripts/scrape/`: scraper (fetch, cache, zod schemas, mapping, persist) + fixtures/tests
+- `scripts/scrape/`: scraper. `index.ts` CLI → `pipeline.ts` (source-agnostic collect/fetch) →
+  `persist.ts`; each site is a `Source` (`sources/types.ts`) under `sources/<name>/` (client,
+  zod schemas, mapping, searches), registered in `sources/index.ts`; shared helpers in `shared/`
 - `drizzle/`: generated migrations · `drizzle.config.ts`
 
 <!-- BEGIN:nextjs-agent-rules -->
