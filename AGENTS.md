@@ -17,10 +17,16 @@ zod · vitest · oxlint + oxfmt · Vercel Hobby (region `sin1`).
 
 **Rules**
 
-- Images are hotlinked from `https://bcdn.renthub.in.th`, never stored or proxied. Use plain `<img>`, not `next/image`.
-- Never store owners' contact info (`contactInformation`). Phones, e-mails and LINE ids that
-  owners put in free text (description, names, captions) are replaced with `[contact removed]`
-  by `redactContacts` in `scripts/scrape/shared/redact.ts`. `description` is renthub's raw HTML.
+- Images are hotlinked from the sources' CDNs (`CDN_BASES` in `lib/images.ts`: renthub,
+  propertyhub), never stored or proxied. Use plain `<img>`, not `next/image`.
+- Owner contacts live in `listings.contacts` (`ListingContacts`), taken only from each source's
+  structured contact field (renthub `contactInformation`) via `normalizeContacts` in
+  `scripts/scrape/shared/contacts.ts`; the scraper and the daily cron refresh them. Contacts in
+  free text (description, names, captions) stay replaced with `[contact removed]` by
+  `redactContacts` (`scripts/scrape/shared/redact.ts`). `description` is the source's raw HTML.
+  Logs, tests and fixtures carry counts and fake values (`0800000000`, `owner@example.com`) only.
+- Favorites are one shared list for every visitor: table `favorites` (no identity, no FK), API
+  `app/api/favorites` (`GET`, `PUT {id}`, `DELETE ?id=`), never cached.
 - Schema changes only through drizzle-kit migrations in `drizzle/`.
 - Never load a whole scraped payload into context; use `jq` to extract fragments.
 - Never print or commit secrets; only `.env.example` is committed.

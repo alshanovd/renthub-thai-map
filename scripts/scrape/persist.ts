@@ -39,8 +39,17 @@ export interface StartedRun {
   startedAt: Date;
 }
 
-/** Columns never overwritten by an upsert. */
-const KEEP_ON_UPDATE = new Set<string>(["id", "firstSeenAt", "sourceSearches", "deletedAt"]);
+/**
+ * Columns never overwritten by an upsert. `groupId` belongs to `assignDuplicateGroups`
+ * (`dedupe.ts`), not to a source's rows.
+ */
+const KEEP_ON_UPDATE = new Set<string>([
+  "id",
+  "firstSeenAt",
+  "sourceSearches",
+  "deletedAt",
+  "groupId",
+]);
 
 /** `array['a', 'b']::text[]` (a drizzle array param would expand to a `($1, $2)` list). */
 const textArray = (values: readonly string[]): SQL =>
@@ -57,7 +66,7 @@ export function replaceSearchesSql(seen: SQL, scope: readonly string[]): SQL {
   return sql`array(select s from unnest(${listings.sourceSearches}) as s where not (s = any(${textArray(scope)})) union select unnest(${seen}) order by 1)`;
 }
 
-/** `ON CONFLICT DO UPDATE SET` for every column except id/first_seen_at; undeletes the row. */
+/** `ON CONFLICT DO UPDATE SET` for every column except `KEEP_ON_UPDATE`; undeletes the row. */
 function upsertSet(scope: readonly string[]): Record<string, SQL> {
   const set: Record<string, SQL> = {};
   for (const [key, column] of Object.entries(getTableColumns(listings))) {

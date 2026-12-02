@@ -1,9 +1,12 @@
 /**
- * zod schemas for the renthub fields we use. `z.object` strips unknown keys, so `__typename`,
- * `contactInformation` and everything else we don't model never make it past parsing
- * (`fee` and `amenities` are kept as loose records and cleaned in `map.ts`).
+ * zod schemas for the renthub fields we use. `z.object` strips unknown keys, so `__typename` and
+ * everything else we don't model never make it past parsing (`fee` and `amenities` are kept as
+ * loose records and cleaned in `map.ts`; `contactInformation` is normalized by
+ * `shared/contacts.ts`).
  */
 import { z } from "zod";
+
+import { RawContactsSchema } from "../../shared/contacts";
 
 const optionalText = z.string().nullish();
 const optionalNumber = z.number().nullish();
@@ -127,6 +130,9 @@ export const ListingDetailSchema = z.object({
   fee: z.unknown(),
   nearbyZones: z.array(NearbyZoneSchema).nullish(),
   review: z.object({ totalCount: optionalNumber, score: optionalNumber }).nullish(),
+
+  /** Owner contacts: an array of `{name, email, lineId, whatsApp, phone[]}` (lenient). */
+  contactInformation: RawContactsSchema,
 
   sponsorPackage: optionalText,
   displayStatus: optionalText,

@@ -80,3 +80,9 @@ export type ListingCardsResponse = { listings: ListingCard[] };
 
 /** `GET /api/listings/no-location?…&cursor=&limit=` */
 export type NoLocationResponse = { listings: ListingCard[]; nextCursor: string | null };
+
+/**
+ * `GET /api/favorites`, and the reply to `PUT /api/favorites` (`{ id }`) and
+ * `DELETE /api/favorites?id=`: every favorite id, oldest first.
+ */
+export type FavoritesResponse = { ids: string[] };

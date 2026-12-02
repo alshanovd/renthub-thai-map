@@ -31,20 +31,40 @@ const query = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/listings/api-query", () => query);
 
+const favoritesDb = vi.hoisted(() => ({
+  listFavoriteIds: vi.fn(),
+  addFavorite: vi.fn(),
+  removeFavorite: vi.fn(),
+}));
+vi.mock("@/lib/db/favorites", () => favoritesDb);
+// `connection()` needs Next's request scope; the real one only bails out of prerendering.
+const connection = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock("next/server", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/server")>()),
+  connection,
+}));
+
 const { GET: pins } = await import("./pins/route");
 const { GET: cards } = await import("./listings/route");
 const { GET: noLocation } = await import("./listings/no-location/route");
+const favoritesRoute = await import("./favorites/route");
 
 const get = (path: string) => new NextRequest(new URL(path, "http://localhost"));
 const CACHE = "public, max-age=0, s-maxage=60, stale-while-revalidate=300";
+const send = (method: string, path: string, body?: string) =>
+  new NextRequest(new URL(path, "http://localhost"), { method, body });
 
 beforeEach(() => {
   vi.resetAllMocks();
+  connection.mockResolvedValue(undefined);
   query.getPins.mockResolvedValue([["1", 18.79, 98.98, 500, 0]]);
   query.getSearchTotals.mockResolvedValue({ total: 1, noLocationTotal: 0 });
   query.getLastScrapeAt.mockResolvedValue("2026-10-12T08:00:00.000Z");
   query.getListingCards.mockImplementation(async (ids: string[]) => ids.map(card));
   query.getNoLocationPage.mockResolvedValue({ listings: [card("9")], nextOffset: 20 });
+  favoritesDb.listFavoriteIds.mockResolvedValue(["12", "ph-34"]);
+  favoritesDb.addFavorite.mockResolvedValue(undefined);
+  favoritesDb.removeFavorite.mockResolvedValue(undefined);
 });
 
 describe("GET /api/pins", () => {
@@ -136,5 +156,54 @@ describe("GET /api/listings/no-location", () => {
     ]) {
       expect((await noLocation(get(path))).status, path).toBe(400);
     }
+  });
+});
+
+describe("/api/favorites", () => {
+  it("GET returns every id, never cached", async () => {
+    const response = await favoritesRoute.GET();
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(await response.json()).toEqual({ ids: ["12", "ph-34"] });
+    expect(connection).toHaveBeenCalled();
+  });
+
+  it("PUT adds an id and returns the list", async () => {
+    const response = await favoritesRoute.PUT(send("PUT", "/api/favorites", '{"id":"ph-34"}'));
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(await response.json()).toEqual({ ids: ["12", "ph-34"] });
+    expect(favoritesDb.addFavorite).toHaveBeenCalledWith("ph-34");
+  });
+
+  it("DELETE ?id= removes an id and returns the list", async () => {
+    const response = await favoritesRoute.DELETE(send("DELETE", "/api/favorites?id=12"));
+    expect(response.status).toBe(200);
+    expect(favoritesDb.removeFavorite).toHaveBeenCalledWith("12");
+  });
+
+  it("rejects bad ids and bodies with 400", async () => {
+    for (const body of ["", "not json", "[]", '{"id":12}', '{"id":"abc"}', '{"id":"ph-"}']) {
+      const response = await favoritesRoute.PUT(send("PUT", "/api/favorites", body));
+      expect(response.status, body).toBe(400);
+      expect(Object.keys(await response.json())).toEqual(["error"]);
+    }
+    for (const path of [
+      "/api/favorites",
+      "/api/favorites?id=1;drop",
+      "/api/favorites?id=1234567890123",
+    ]) {
+      expect((await favoritesRoute.DELETE(send("DELETE", path))).status, path).toBe(400);
+    }
+    expect(favoritesDb.addFavorite).not.toHaveBeenCalled();
+    expect(favoritesDb.removeFavorite).not.toHaveBeenCalled();
+  });
+
+  it("hides internal errors", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    favoritesDb.listFavoriteIds.mockRejectedValue(new Error("db password leaked"));
+    const response = await favoritesRoute.GET();
+    expect(response.status).toBe(500);
+    expect(await response.json()).toEqual({ error: "internal error" });
   });
 });

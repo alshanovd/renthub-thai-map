@@ -2,7 +2,8 @@
  * Generic client for a Next.js pages-router site (renthub, propertyhub): reads `pageProps` from
  * the data routes (`/_next/data/<buildId>/<locale>/<path>.json`) with an optional on-disk cache,
  * a build-ID refresh on 404 and an HTML `__NEXT_DATA__` fallback. Returns raw, unvalidated
- * `pageProps` with every `contactInformation` key removed (zod validation happens later).
+ * `pageProps` (zod validation happens later). `contactInformation` is kept: owner contacts are
+ * stored (`listings.contacts`), and the cache is local (`.cache/`, git-ignored).
  */
 import type { ResponseCache } from "../cache";
 import {
@@ -74,17 +75,6 @@ export function extractNextDataPageProps(html: string): PageProps {
   const pageProps = data.props?.pageProps;
   if (!isRecord(pageProps)) throw new Error("__NEXT_DATA__ has no props.pageProps");
   return pageProps;
-}
-
-/** Removes every `contactInformation` key (owners' personal data is never stored). */
-export function stripContactInformation<T>(value: T): T {
-  if (Array.isArray(value)) return value.map(stripContactInformation) as T;
-  if (!isRecord(value)) return value;
-  const out: Record<string, unknown> = {};
-  for (const [key, child] of Object.entries(value)) {
-    if (key !== "contactInformation") out[key] = stripContactInformation(child);
-  }
-  return out as T;
 }
 
 export interface NextSiteStats {
@@ -264,11 +254,15 @@ export function createNextSiteClient(options: NextSiteOptions) {
       fetched = await fetchHtmlPage(path, opts.htmlQuery);
     }
 
-    const pageProps = stripContactInformation(fetched.pageProps);
-    opts.validate?.(pageProps, fetched.url);
+    opts.validate?.(fetched.pageProps, fetched.url);
     const fetchedAt = new Date().toISOString();
-    await cache?.set(cacheKey, { url: fetched.url, fetchedAt, status: 200, body: pageProps });
-    return { ...fetched, pageProps, fetchedAt };
+    await cache?.set(cacheKey, {
+      url: fetched.url,
+      fetchedAt,
+      status: 200,
+      body: fetched.pageProps,
+    });
+    return { ...fetched, fetchedAt };
   }
 
   return { getBuildId, refreshBuildId, obtain, stats };

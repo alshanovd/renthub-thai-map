@@ -20,6 +20,7 @@ import {
   toDate,
   toInt,
 } from "../../shared/normalize";
+import { normalizeContacts } from "../../shared/contacts";
 import { redactContacts } from "../../shared/redact";
 import type { ListingRow } from "../types";
 import type { ListingDetail, RawRoomShortTerm, RawShortTermPrice } from "./schemas";
@@ -196,6 +197,7 @@ export function toListingRow(detail: ListingDetail, options: ToRowOptions): Mapp
     fees: mapFees(detail.fee),
     nearbyZones: mapNearbyZones(detail.nearbyZones),
 
+    contacts: normalizeContacts(detail.contactInformation),
     description: redactContacts(text(detail.description)),
     sponsorPackage: text(detail.sponsorPackage),
     reviewScore: reviewCount > 0 ? (detail.review?.score ?? null) : null,

@@ -154,24 +154,42 @@ describe("pictures", () => {
 });
 
 describe("contact information", () => {
-  it("never reaches the row", () => {
+  it("maps renthub contactInformation to normalized contacts", () => {
     const listing = rawListing();
-    listing.contactInformation = {
-      __typename: "ContactInformationType",
-      name: "Owner Name",
-      phone: "0812345678",
-      email: "owner@example.com",
-      lineId: "ownerline",
-    };
+    listing.contactInformation = [
+      {
+        __typename: "ContactInformationType",
+        name: "  Fake Owner ",
+        email: "owner@example.com",
+        phone: [
+          { range: null, extension: null, phoneNumber: "0800000000", isMobilePhone: true },
+          { range: null, extension: "12", phoneNumber: "020000000", isMobilePhone: false },
+          { range: null, extension: null, phoneNumber: "080-000-0000", isMobilePhone: true },
+        ],
+        lineId: "fakeline",
+        whatsApp: "66",
+      },
+    ];
     const parsed = parseListingPageProps({ listing });
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
-    const json = JSON.stringify(toListingRow(parsed.data, DAILY).row);
-    expect(json).not.toContain("contactInformation");
-    expect(json).not.toContain("0812345678");
-    expect(json).not.toContain("owner@example.com");
-    expect(json).not.toContain("lineId");
-    expect(json).not.toMatch(/[\w.+-]+@[\w-]+\.[\w.]+/);
+    const { row } = toListingRow(parsed.data, DAILY);
+    expect(row.contacts).toEqual({
+      name: "Fake Owner",
+      phones: ["0800000000", "020000000 ext 12"],
+      lineId: "fakeline",
+      email: "owner@example.com",
+    });
+    expect(JSON.stringify(row)).not.toContain("isMobilePhone");
+  });
+
+  it("is {} without contactInformation, and a bad shape doesn't invalidate the listing", () => {
+    expect(toListingRow(parse(rawListing()), DAILY).row.contacts).toEqual({});
+    const listing = rawListing();
+    listing.contactInformation = "unexpected";
+    const parsed = parseListingPageProps({ listing });
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) expect(toListingRow(parsed.data, DAILY).row.contacts).toEqual({});
   });
 });
 

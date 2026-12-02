@@ -161,6 +161,17 @@ export function idsFromParam(value: string | null, max = MAX_CARD_IDS): string[]
   return ids;
 }
 
+/** A listing id: renthub ids are digit strings, propertyhub ids are `ph-<digits>`. */
+export const LISTING_ID_RE = /^(ph-)?\d{1,12}$/;
+export const listingIdSchema = z.string().regex(LISTING_ID_RE);
+
+/** Validates one listing id (e.g. `?id=` or a JSON body's `id`); throws `ParamError`. */
+export function listingIdFrom(value: unknown): string {
+  const parsed = listingIdSchema.safeParse(value);
+  if (!parsed.success) throw new ParamError("id must be a listing id like 123 or ph-123");
+  return parsed.data;
+}
+
 /** Opaque paging cursor: base64url of the offset. */
 export function encodeCursor(offset: number): string {
   const bytes = new TextEncoder().encode(String(offset));

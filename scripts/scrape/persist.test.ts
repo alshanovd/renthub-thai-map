@@ -109,6 +109,18 @@ describe("upsertListings", () => {
       propertyType: null,
       shortType: "NONE",
       shortTerms: {},
+      contacts: {},
+      groupId: null,
+    });
+  });
+
+  it("overwrites contacts but keeps group_id", async () => {
+    await persistence.upsertListings([row("4", { contacts: { phones: ["0800000000"] } })]);
+    await db.update(listings).set({ groupId: "4" }).where(eq(listings.id, "4"));
+    await persistence.upsertListings([row("4", { contacts: { email: "owner@example.com" } })]);
+    expect(await get("4")).toMatchObject({
+      contacts: { email: "owner@example.com" },
+      groupId: "4",
     });
   });
 });

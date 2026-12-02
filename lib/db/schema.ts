@@ -76,6 +76,21 @@ export type ListingFees = Record<string, unknown>;
 /** renthub `amenities` flags (`has*`) with `__typename` stripped. */
 export type ListingAmenities = Record<string, boolean>;
 
+/**
+ * Owner contacts, normalized from the source's structured contact fields (renthub
+ * `contactInformation`, propertyhub's contact object). Empty strings are dropped, so `{}` means
+ * no contacts. Phones are trimmed and de-duplicated; an extension is kept as `"… ext 12"`.
+ */
+export type ListingContacts = {
+  name?: string | null;
+  phones?: string[];
+  lineId?: string | null;
+  whatsapp?: string | null;
+  email?: string | null;
+  isAgency?: boolean | null;
+  companyName?: string | null;
+};
+
 export type ScrapeRunStatus = "running" | "success" | "failed";
 
 /** `full`: `pnpm scrape` (every detail page). `refresh`: incremental refresh (cron). */
@@ -126,6 +141,15 @@ export const listings = pgTable(
     fees: jsonb("fees").$type<ListingFees>().notNull().default({}),
     nearbyZones: jsonb("nearby_zones").$type<NearbyZone[]>().notNull().default([]),
 
+    /** Owner contacts from the source's structured contact fields (`{}` when none). */
+    contacts: jsonb("contacts").$type<ListingContacts>().notNull().default({}),
+
+    /**
+     * Duplicate group (the same rental on several sources): null for a standalone listing,
+     * otherwise the id of the group's canonical listing (which has `group_id = id`).
+     */
+    groupId: text("group_id"),
+
     description: text("description"),
     sponsorPackage: text("sponsor_package"),
     reviewScore: real("review_score"),
@@ -154,6 +178,7 @@ export const listings = pgTable(
     index("listings_daily_min_idx").on(t.dailyMin),
     index("listings_monthly_min_idx").on(t.monthlyMin),
     index("listings_short_min_idx").on(t.shortMin),
+    index("listings_group_id_idx").on(t.groupId),
     /** Bbox lookups for `/api/pins`: active listings with a location only. */
     index("listings_active_lat_lng_idx")
       .on(t.lat, t.lng)
@@ -178,7 +203,18 @@ export const scrapeRuns = pgTable("scrape_runs", {
   error: text("error"),
 });
 
+/**
+ * One shared favorites list for every visitor (no identity). No foreign key: favorites of
+ * soft-deleted listings are kept and shown as "No longer listed".
+ */
+export const favorites = pgTable("favorites", {
+  listingId: text("listing_id").primaryKey(),
+  createdAt: tstz("created_at").notNull().defaultNow(),
+});
+
 export type Listing = typeof listings.$inferSelect;
 export type NewListing = typeof listings.$inferInsert;
 export type ScrapeRun = typeof scrapeRuns.$inferSelect;
 export type NewScrapeRun = typeof scrapeRuns.$inferInsert;
+export type Favorite = typeof favorites.$inferSelect;
+export type NewFavorite = typeof favorites.$inferInsert;

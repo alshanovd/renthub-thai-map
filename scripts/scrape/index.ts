@@ -6,7 +6,10 @@
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
+import { getDb } from "@/lib/db/client";
+
 import { cacheDirFor, createCache } from "./cache";
+import { assignDuplicateGroups } from "./dedupe";
 import { createHostLimiters, type HostLimiters } from "./http";
 import {
   collectSearches,
@@ -16,6 +19,7 @@ import {
   type FetchListingsResult,
 } from "./pipeline";
 import { createPersistence, type Persistence, type RunStats } from "./persist";
+import { contactsSummary } from "./shared/contacts";
 import { errorMessage } from "./shared/next-site";
 import { allSearchKeys, findSearch, findSource, SOURCES } from "./sources";
 import type { SearchDef, SourceDefinition, SourceStats } from "./sources/types";
@@ -358,6 +362,15 @@ async function main(argv: string[]): Promise<number> {
     ]),
   ].filter(Boolean);
 
+  if (db && !interrupted && outcomes.length > 0) {
+    try {
+      const grouped = await assignDuplicateGroups(getDb());
+      console.log(`[scrape] duplicate groups: ${grouped.groups} (${grouped.listings} listings)`);
+    } catch (error) {
+      problems.push(`duplicate groups: ${describeError(error)}`);
+    }
+  }
+
   const failedRun = interrupted || fatal.length > 0;
   if (db && run) {
     try {
@@ -402,6 +415,7 @@ async function main(argv: string[]): Promise<number> {
         `failed ${details.failed.length}`,
     );
     console.log(`[scrape] ${name} — ${formatStats(net)}`);
+    console.log(`[scrape] ${name} — ${contactsSummary(details.rows.map((row) => row.contacts))}`);
   }
   for (const problem of problems) console.log(`[scrape] note: ${problem}`);
 

@@ -12,7 +12,6 @@ import {
   extractNextDataPageProps,
   ListingGoneError,
   OfflineCacheMissError,
-  stripContactInformation,
   type PageProps,
 } from "../../shared/next-site";
 import {
@@ -131,17 +130,18 @@ describe("cache keys", () => {
 });
 
 describe("getListingDetail", () => {
-  it("strips contactInformation before caching and returning", async () => {
+  it("keeps contactInformation in the result and the cache", async () => {
     const detail = JSON.parse(await fixture("listing-detail.json")) as {
       pageProps: { listing: Record<string, unknown> };
     };
-    detail.pageProps.listing.contactInformation = [{ phone: "000" }];
+    const contactInformation = [{ name: "Fake Owner", phone: [{ phoneNumber: "0800000000" }] }];
+    detail.pageProps.listing.contactInformation = contactInformation;
     stubFetch((url) => (url.endsWith("/en") ? new Response(homeHtml(OLD_ID)) : json(detail)));
 
     const { pageProps } = await newClient().getListingDetail("smith-residence-chiang-mai");
-    expect(pageProps.listing).not.toHaveProperty("contactInformation");
+    expect(pageProps.listing).toHaveProperty("contactInformation", contactInformation);
     const [file] = await readdir(cacheDir);
-    expect(await readFile(path.join(cacheDir, file!), "utf8")).not.toContain("contactInformation");
+    expect(await readFile(path.join(cacheDir, file!), "utf8")).toContain("0800000000");
   });
 
   it("refreshes the build ID on 404 and retries", async () => {
@@ -298,17 +298,5 @@ describe("assertSearchPageNotEmpty", () => {
   it("accepts non-empty pages and empty pages past the end", () => {
     expect(() => assertSearchPageNotEmpty(1, props(3, 1), "u")).not.toThrow();
     expect(() => assertSearchPageNotEmpty(11, props(0, 10), "u")).not.toThrow();
-  });
-});
-
-describe("stripContactInformation", () => {
-  it("removes nested contactInformation keys", () => {
-    expect(
-      stripContactInformation({
-        a: 1,
-        contactInformation: [1],
-        b: [{ contactInformation: {}, c: 2 }],
-      }),
-    ).toEqual({ a: 1, b: [{ c: 2 }] });
   });
 });
