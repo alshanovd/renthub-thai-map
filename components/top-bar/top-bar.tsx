@@ -2,7 +2,7 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import { cn } from "cn";
-import { SlidersHorizontal } from "lucide-react";
+import { ChevronDown, SlidersHorizontal } from "lucide-react";
 import { useId, useRef, useState } from "react";
 
 import { Logo } from "@/components/logo";
@@ -18,6 +18,15 @@ import {
   DrawerTrigger,
 } from "@/components/ui/drawer";
 import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
   Select,
   SelectContent,
   SelectItem,
@@ -27,10 +36,26 @@ import {
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import {
+  allSources,
+  allTypes,
+  LISTING_SOURCES,
+  type ListingSource,
+  normalizeTypes,
+  SOURCE_LABELS,
+  TYPE_KEYS,
+  TYPE_LABELS,
+} from "@/lib/listings/facets";
 import { DEFAULT_SEARCH, matchesSearch, type Search, type SortOrder } from "@/lib/listings/filter";
 import type { PriceMode } from "@/lib/listings/types";
 import { cachedCard } from "@/lib/queries";
-import { isDefaultSearch, PRICE_RANGE, SORT_ORDERS, useAppliedSearch } from "@/lib/search-params";
+import {
+  isDefaultSearch,
+  PRICE_MODES,
+  PRICE_RANGE,
+  SORT_ORDERS,
+  useAppliedSearch,
+} from "@/lib/search-params";
 import { useMapUi } from "@/lib/store";
 
 import { StatusText } from "./status-text";
@@ -41,11 +66,31 @@ const SORT_LABELS: Record<SortOrder, string> = {
   updated: "Recently updated",
 };
 
+/** Toggle labels: full from `md`, short on phones (the toggle shares the bar with the logo). */
+const MODE_LABELS: Record<PriceMode, { full: string; short: string }> = {
+  day: { full: "Per day", short: "Day" },
+  month: { full: "Per month", short: "Month" },
+  short: { full: "Short contract", short: "Short" },
+};
+
+/** Drawer description of each mode's prices. */
+const MODE_PRICES: Record<PriceMode, string> = {
+  day: "Daily",
+  month: "Monthly",
+  short: "Short contract (per month)",
+};
+
+/** Source toggle value for "both sources". */
+const BOTH = "both";
+
 const intFormat = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 
-const isMode = (value: string): value is PriceMode => value === "day" || value === "month";
+const isMode = (value: string): value is PriceMode =>
+  (PRICE_MODES as readonly string[]).includes(value);
 const isSort = (value: string): value is SortOrder =>
   (SORT_ORDERS as readonly string[]).includes(value);
+const isSource = (value: string): value is ListingSource =>
+  (LISTING_SOURCES as readonly string[]).includes(value);
 
 /** `Max ฿800 / day`, `Max ฿15,000 / mo`, `Max ฿3,000+ / day` (no limit). */
 function maxLabel(mode: PriceMode, max: number): string {
@@ -53,16 +98,24 @@ function maxLabel(mode: PriceMode, max: number): string {
     max === Number.POSITIVE_INFINITY
       ? `${intFormat.format(PRICE_RANGE[mode].max)}+`
       : intFormat.format(max);
-  return `Max ฿${value} / ${mode === "month" ? "mo" : "day"}`;
+  return `Max ฿${value} / ${mode === "day" ? "day" : "mo"}`;
+}
+
+/** `All types`, `Condo`, `Condo, House`, `3 types`. */
+function typesLabel(types: Search["types"]): string {
+  if (allTypes(types)) return "All types";
+  if (types.length <= 2) return types.map((key) => TYPE_LABELS[key]).join(", ");
+  return `${String(types.length)} types`;
 }
 
 /**
- * Search controls. Every control applies at once: the slider on release (pointer up or a
- * keyboard step, not while dragging), the mode toggle, the call-for-price switch and sort on
- * change. The applied search lives in the URL.
+ * Search controls. Every control applies at once (there is no Search button): the slider on
+ * release (pointer up or a keyboard step, not while dragging), the mode toggle, the
+ * call-for-price switch, the type and source filters and sort on change. The applied search
+ * lives in the URL.
  *
  * Under `md` the bar collapses (CSS) to the logo, the mode toggle and a "Filters" button that
- * opens a drawer with the same slider, switch and sort.
+ * opens a drawer with the same slider, switch, type and source filters and sort.
  */
 export function TopBar() {
   const [applied, setApplied] = useAppliedSearch();
@@ -107,18 +160,23 @@ export function TopBar() {
         value={applied.mode}
         onValueChange={onModeChange}
         aria-label="Price mode"
+        className="shrink-0"
       >
-        <ToggleGroupItem value="day" className="px-3">
-          Per day
-        </ToggleGroupItem>
-        <ToggleGroupItem value="month" className="px-3">
-          Per month
-        </ToggleGroupItem>
+        {PRICE_MODES.map((mode) => (
+          <ToggleGroupItem key={mode} value={mode} className="px-3 max-md:px-2.5">
+            <span className="md:hidden">{MODE_LABELS[mode].short}</span>
+            <span className="max-md:hidden">{MODE_LABELS[mode].full}</span>
+          </ToggleGroupItem>
+        ))}
       </ToggleGroup>
 
-      <MaxSlider applied={applied} apply={apply} className="w-44 max-md:hidden" />
+      <MaxSlider applied={applied} apply={apply} className="w-40 max-md:hidden" />
 
       <CallSwitch id={callId} applied={applied} apply={apply} className="max-md:hidden" />
+
+      <TypeMenu applied={applied} apply={apply} className="max-md:hidden" />
+
+      <SourceToggle applied={applied} apply={apply} className="max-md:hidden" />
 
       {resetButton("max-md:hidden")}
 
@@ -143,13 +201,20 @@ export function TopBar() {
           <DrawerHeader className="pb-2">
             <DrawerTitle>Filters</DrawerTitle>
             <DrawerDescription>
-              {applied.mode === "month" ? "Monthly" : "Daily"} prices. Switch the mode in the top
-              bar.
+              {MODE_PRICES[applied.mode]} prices. Switch the mode in the top bar.
             </DrawerDescription>
           </DrawerHeader>
           <div className="flex flex-col gap-5 px-4 py-2">
             <MaxSlider applied={applied} apply={apply} />
             <CallSwitch id={drawerCallId} applied={applied} apply={apply} />
+            <div className="flex flex-col gap-2">
+              <span className="text-sm">Type</span>
+              <TypeChips applied={applied} apply={apply} />
+            </div>
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-sm">Source</span>
+              <SourceToggle applied={applied} apply={apply} />
+            </div>
             <div className="flex items-center justify-between gap-3">
               <span className="text-sm">Sort</span>
               <SortSelect applied={applied} setApplied={setApplied} />
@@ -238,6 +303,117 @@ function CallSwitch({ id, applied, apply, className }: ControlProps & { id: stri
         Include call-for-price
       </label>
     </div>
+  );
+}
+
+/** Applies a type selection; unchecking the last type is ignored (an empty filter shows nothing). */
+const applyTypes = (applied: Search, apply: (search: Search) => void, values: string[]) => {
+  const picked = TYPE_KEYS.filter((key) => values.includes(key));
+  if (picked.length > 0) apply({ ...applied, types: normalizeTypes(picked) });
+};
+
+/** Desktop: a "Type" dropdown with a checkbox per property type (stays open while toggling). */
+function TypeMenu({ applied, apply, className }: ControlProps) {
+  const active = !allTypes(applied.types);
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          size="sm"
+          variant="outline"
+          className={cn("shrink-0", active && "border-brand text-brand", className)}
+          aria-label={`Property type: ${typesLabel(applied.types)}`}
+        >
+          {typesLabel(applied.types)}
+          <ChevronDown aria-hidden />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="w-44">
+        <DropdownMenuLabel>Property type</DropdownMenuLabel>
+        {TYPE_KEYS.map((key) => {
+          const checked = applied.types.includes(key);
+          return (
+            <DropdownMenuCheckboxItem
+              key={key}
+              checked={checked}
+              disabled={checked && applied.types.length === 1}
+              onSelect={(event) => event.preventDefault()}
+              onCheckedChange={(next) =>
+                applyTypes(
+                  applied,
+                  apply,
+                  next ? [...applied.types, key] : applied.types.filter((type) => type !== key),
+                )
+              }
+            >
+              {TYPE_LABELS[key]}
+            </DropdownMenuCheckboxItem>
+          );
+        })}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem
+          disabled={!active}
+          onSelect={() => apply({ ...applied, types: TYPE_KEYS })}
+        >
+          All types
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/** Mobile drawer: the property types as toggle chips (at least one stays on). */
+function TypeChips({ applied, apply }: ControlProps) {
+  return (
+    <ToggleGroup
+      type="multiple"
+      variant="outline"
+      size="sm"
+      spacing={1}
+      value={[...applied.types]}
+      onValueChange={(values) => applyTypes(applied, apply, values)}
+      aria-label="Property type"
+      className="flex-wrap"
+    >
+      {TYPE_KEYS.map((key) => (
+        <ToggleGroupItem
+          key={key}
+          value={key}
+          className="px-2.5 text-muted-foreground data-[state=on]:border-foreground/30 data-[state=on]:text-foreground"
+        >
+          {TYPE_LABELS[key]}
+        </ToggleGroupItem>
+      ))}
+    </ToggleGroup>
+  );
+}
+
+/** Both | renthub | propertyhub. */
+function SourceToggle({ applied, apply, className }: ControlProps) {
+  const value = allSources(applied.sources) ? BOTH : applied.sources[0];
+  return (
+    <ToggleGroup
+      type="single"
+      variant="outline"
+      size="sm"
+      spacing={0}
+      value={value}
+      onValueChange={(next) => {
+        if (next === BOTH) apply({ ...applied, sources: LISTING_SOURCES });
+        else if (isSource(next)) apply({ ...applied, sources: [next] });
+      }}
+      aria-label="Source"
+      className={cn("shrink-0", className)}
+    >
+      <ToggleGroupItem value={BOTH} className="px-2.5">
+        Both
+      </ToggleGroupItem>
+      {LISTING_SOURCES.map((source) => (
+        <ToggleGroupItem key={source} value={source} className="px-2.5">
+          {SOURCE_LABELS[source]}
+        </ToggleGroupItem>
+      ))}
+    </ToggleGroup>
   );
 }
 

@@ -6,6 +6,7 @@ import {
   formatPinPrice,
   formatPrice,
   formatPriceFull,
+  formatShortTerms,
   relativeTime,
 } from "./format";
 import type { PriceRange } from "./types";
@@ -120,6 +121,35 @@ describe("formatPriceFull", () => {
     expect(formatPriceFull(noMonthly, "month")).toBe("No monthly rental");
     expect(formatPriceFull(amount(null, null), "month")).toBe("—");
     expect(formatPriceFull({ type: "UNKNOWN", min: null, max: null }, "day")).toBe("—");
+  });
+
+  it("formats short-contract prices per month", () => {
+    expect(formatPriceFull(amount(4000, 4500), "short")).toBe("฿4,000–4,500 / mo");
+    expect(formatPriceFull({ type: "NONE", min: null, max: null }, "short")).toBe(
+      "No short contract",
+    );
+    expect(formatPriceFull(call, "short")).toBe("Call for price");
+  });
+});
+
+describe("short mode", () => {
+  it("uses compact numbers on pins, like month", () => {
+    expect(formatPrice(amount(4500, 6000), "short")).toBe("฿4.5k–6k");
+    expect(formatPinLabel(amount(4500, 6000), "short")).toBe("฿4.5k");
+    expect(formatPinPrice(3650, "amount", "short")).toBe("฿3.7k");
+  });
+
+  it("lists the offered terms by their per-month minimum", () => {
+    expect(
+      formatShortTerms({
+        sixMonth: amount(3650, 3650),
+        oneMonth: amount(4500, 5000),
+        threeMonth: amount(4000, null),
+      }),
+    ).toBe("1 mo ฿4,500 · 3 mo ฿4,000 · 6 mo ฿3,650");
+    expect(formatShortTerms({ sixMonth: amount(3650, 3650) })).toBe("6 mo ฿3,650");
+    expect(formatShortTerms({ oneMonth: { type: "NONE", min: null, max: null } })).toBe("");
+    expect(formatShortTerms({})).toBe("");
   });
 });
 

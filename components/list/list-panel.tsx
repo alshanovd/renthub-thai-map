@@ -16,7 +16,7 @@ type ListPanelProps = {
   mode: PriceMode;
   /** Favorite ids in display order (newest added first). */
   favoriteIds: readonly string[];
-  onToggleFavorite?: (id: string) => void;
+  onToggleFavorite?: (id: string, memberIds: readonly string[]) => void;
 };
 
 const TABS: { value: ListTab; label: string }[] = [

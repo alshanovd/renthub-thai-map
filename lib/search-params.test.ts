@@ -35,7 +35,7 @@ describe("search equality", () => {
     expect(sameSearch(inf, { ...inf })).toBe(true);
     expect(sameSearch(inf, { ...inf, max: 3000 })).toBe(true);
     expect(sameSearch(inf, { ...inf, max: 2950 })).toBe(false);
-    expect(sameSearch({ ...inf, mode: "month" }, { ...inf, mode: "month", max: 60_000 })).toBe(
+    expect(sameSearch({ ...inf, mode: "month" }, { ...inf, mode: "month", max: 150_000 })).toBe(
       true,
     );
   });
@@ -53,7 +53,10 @@ describe("clampMax", () => {
     expect(clampMax(3000, "day")).toBe(INF);
     expect(clampMax(INF, "day")).toBe(INF);
     expect(clampMax(800, "month")).toBe(2000);
-    expect(clampMax(99_999, "month")).toBe(INF);
+    expect(clampMax(99_999, "month")).toBe(99_999);
+    expect(clampMax(150_000, "month")).toBe(INF);
+    expect(clampMax(150_000, "short")).toBe(INF);
+    expect(clampMax(1000, "short")).toBe(2000);
     expect(clampMax(Number.NaN, "month")).toBe(15_000);
   });
 });
@@ -72,28 +75,83 @@ describe("URL parse/serialise", () => {
   });
 
   it("writes every non-default value", () => {
-    const search: Search = { mode: "month", max: 7500, call: true, sort: "price-desc" };
+    const search: Search = {
+      ...DEFAULT_SEARCH,
+      mode: "month",
+      max: 7500,
+      call: true,
+      sort: "price-desc",
+      types: ["condo", "house"],
+      sources: ["propertyhub"],
+    };
     expect(serializeSearch(searchToUrl(search))).toBe(
-      "?mode=month&max=7500&call=1&sort=price-desc",
+      "?mode=month&max=7500&call=1&sort=price-desc&types=condo,house&sources=propertyhub",
     );
   });
 
   it("writes no limit as the top of the range", () => {
     expect(serializeSearch(searchToUrl({ ...DEFAULT_SEARCH, max: INF }))).toBe("?max=3000");
     expect(parse("?max=3000").max).toBe(INF);
-    expect(parse("?mode=month&max=60000").max).toBe(INF);
+    expect(parse("?mode=month&max=150000").max).toBe(INF);
+    expect(parse("?mode=short&max=150000").max).toBe(INF);
+  });
+
+  it("still parses old month URLs (the range grew from 60k to 150k)", () => {
+    expect(parse("?mode=month&max=60000")).toEqual({
+      ...DEFAULT_SEARCH,
+      mode: "month",
+      max: 60_000,
+    });
+  });
+
+  it("parses short mode with its own default", () => {
+    expect(parse("?mode=short")).toEqual({ ...DEFAULT_SEARCH, mode: "short", max: 15_000 });
+    expect(serializeSearch(searchToUrl({ ...DEFAULT_SEARCH, mode: "short", max: 15_000 }))).toBe(
+      "?mode=short",
+    );
   });
 
   it("round-trips searches", () => {
+    const base = { types: DEFAULT_SEARCH.types, sources: DEFAULT_SEARCH.sources };
     const searches: Search[] = [
       DEFAULT_SEARCH,
-      { mode: "day", max: 1250, call: true, sort: "updated" },
-      { mode: "day", max: INF, call: false, sort: "price-desc" },
-      { mode: "month", max: 15_000, call: false, sort: "price-asc" },
-      { mode: "month", max: 2000, call: true, sort: "price-asc" },
-      { mode: "month", max: INF, call: true, sort: "updated" },
+      { ...base, mode: "day", max: 1250, call: true, sort: "updated" },
+      { ...base, mode: "day", max: INF, call: false, sort: "price-desc" },
+      { ...base, mode: "month", max: 15_000, call: false, sort: "price-asc" },
+      { ...base, mode: "month", max: 2000, call: true, sort: "price-asc" },
+      { ...base, mode: "month", max: INF, call: true, sort: "updated" },
+      { ...base, mode: "short", max: 4500, call: false, sort: "price-asc" },
+      { ...base, mode: "short", max: INF, call: true, sort: "updated" },
+      { ...DEFAULT_SEARCH, types: ["condo"] },
+      { ...DEFAULT_SEARCH, types: ["apartment", "house", "business"], sources: ["renthub"] },
+      { ...DEFAULT_SEARCH, sources: ["propertyhub"] },
     ];
     for (const search of searches) expect(roundTrip(search)).toEqual(search);
+  });
+
+  it("canonicalizes types and sources, and omits them when all are selected", () => {
+    expect(parse("?types=house,condo,house").types).toEqual(["condo", "house"]);
+    expect(parse("?types=castle").types).toEqual(DEFAULT_SEARCH.types);
+    expect(parse("?types=castle,hotel").types).toEqual(["hotel"]);
+    expect(parse("?sources=renthub,propertyhub").sources).toEqual(DEFAULT_SEARCH.sources);
+    expect(
+      serializeSearch(
+        searchToUrl({
+          ...DEFAULT_SEARCH,
+          types: ["business", "house", "condo", "hotel", "apartment"],
+          sources: ["propertyhub", "renthub"],
+        }),
+      ),
+    ).toBe("");
+    expect(
+      sameSearch(
+        { ...DEFAULT_SEARCH, types: ["house", "condo"] },
+        { ...DEFAULT_SEARCH, types: ["condo", "house"] },
+      ),
+    ).toBe(true);
+    expect(sameSearch({ ...DEFAULT_SEARCH, types: ["condo"] }, DEFAULT_SEARCH)).toBe(false);
+    expect(sameSearch({ ...DEFAULT_SEARCH, sources: ["renthub"] }, DEFAULT_SEARCH)).toBe(false);
+    expect(isDefaultSearch({ ...DEFAULT_SEARCH, sources: ["propertyhub"] })).toBe(false);
   });
 
   it("clamps out-of-range and ignores invalid values", () => {

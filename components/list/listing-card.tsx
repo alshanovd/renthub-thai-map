@@ -4,13 +4,19 @@ import { Heart, MapPinOff, RotateCw } from "lucide-react";
 import { memo, type MouseEvent, useCallback } from "react";
 
 import { Spinner } from "@/components/ui-ext/spinner";
-import { listingUrl } from "@/lib/images";
-import { formatPinPrice, formatPriceFull } from "@/lib/listings/format";
+import { formatPinPrice } from "@/lib/listings/format";
 import type { ListingSummary, Pin, PriceMode } from "@/lib/listings/types";
 import { useCard } from "@/lib/queries";
 import { useMapUi } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
+import {
+  ContactsBlock,
+  groupMemberIds,
+  ListingBadges,
+  PriceLines,
+  SourceLinks,
+} from "./listing-details";
 import { PhotoCarousel } from "./photo-carousel";
 
 type ListingCardProps = {
@@ -23,15 +29,14 @@ type ListingCardProps = {
   favorite: boolean;
   /** Show a "No location" chip on a listing without coordinates (Favorites tab). */
   markNoLocation?: boolean;
-  onToggleFavorite?: (id: string) => void;
+  /** `memberIds`: every id of the listing's duplicate group, itself included. */
+  onToggleFavorite?: (id: string, memberIds: readonly string[]) => void;
 };
 
 type LoadedCardProps = Omit<ListingCardProps, "id" | "pin" | "markNoLocation"> & {
   listing: ListingSummary;
   noLocation: boolean;
 };
-
-const stop = (event: MouseEvent) => event.stopPropagation();
 
 function roomLabel(count: number): string | null {
   if (count <= 0) return null;
@@ -97,9 +102,9 @@ function LoadedCard({
   const onFavorite = useCallback(
     (event: MouseEvent) => {
       event.stopPropagation();
-      onToggleFavorite?.(id);
+      onToggleFavorite?.(id, groupMemberIds(listing));
     },
-    [onToggleFavorite, id],
+    [onToggleFavorite, id, listing],
   );
 
   const place = [listing.district, listing.subdistrict].filter(Boolean).join(" · ");
@@ -156,28 +161,23 @@ function LoadedCard({
             No location
           </span>
         ) : null}
-        <p className={cn(mode === "day" ? "font-semibold" : "text-muted-foreground")}>
-          {formatPriceFull(listing.daily, "day")}
-        </p>
-        <p className={cn(mode === "month" ? "font-semibold" : "text-muted-foreground")}>
-          {formatPriceFull(listing.monthly, "month")}
-        </p>
+        <ListingBadges listing={listing} className="my-0.5" />
+        <PriceLines listing={listing} mode={mode} />
         {rooms ? <p className="text-muted-foreground">{rooms}</p> : null}
-        <a
-          href={listingUrl(listing)}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="mt-0.5 w-fit font-medium text-rose-700 hover:underline"
-          onClick={stop}
-        >
-          Open on renthub ↗
-        </a>
+        <SourceLinks listing={listing} className="mt-0.5" />
+        {/* The selected (expanded) card shows the owner's contacts. */}
+        {selected ? <ContactsBlock listing={listing} className="mt-1" /> : null}
       </div>
     </article>
   );
 }
 
-/** Placeholder with the loaded card's layout (photo, two-line name, place, prices, rooms, link). */
+const MODE_LINES = ["day", "month"] as const;
+
+/**
+ * Placeholder with the loaded card's layout (photo, two-line name, place, badges, prices, rooms,
+ * link). The pin's price fills the active mode's line.
+ */
 function CardSkeleton({
   id,
   pin,
@@ -218,12 +218,19 @@ function CardSkeleton({
           <div className="mt-1 h-3.5 w-2/3 animate-pulse rounded bg-muted motion-reduce:animate-none" />
         </div>
         <div className="my-0.5 h-3 w-1/2 animate-pulse rounded bg-muted motion-reduce:animate-none" />
-        <p className={cn("h-4", mode === "day" ? "font-semibold" : "text-muted-foreground")}>
-          {pin && mode === "day" ? formatPinPrice(pin.price, pin.kind, mode) : null}
-        </p>
-        <p className={cn("h-4", mode === "month" ? "font-semibold" : "text-muted-foreground")}>
-          {pin && mode === "month" ? formatPinPrice(pin.price, pin.kind, mode) : null}
-        </p>
+        {/* Badges row. */}
+        <div className="my-0.5 h-4 w-2/5 animate-pulse rounded-full bg-muted motion-reduce:animate-none" />
+        {/* Price lines (daily, monthly, and in short mode the short line and its terms). */}
+        {(mode === "short" ? (["day", "month", "short", "terms"] as const) : MODE_LINES).map(
+          (line) => (
+            <p
+              key={line}
+              className={cn("h-4", line === mode ? "font-semibold" : "text-muted-foreground")}
+            >
+              {pin && line === mode ? formatPinPrice(pin.price, pin.kind, mode) : null}
+            </p>
+          ),
+        )}
         <div className="h-4" />
         <div className="mt-0.5 h-4" />
       </div>

@@ -1,10 +1,21 @@
-import type { PriceRange } from "@/lib/db/schema";
+import type { ListingContacts, PriceRange, PropertyType, ShortTerms } from "@/lib/db/schema";
 import type { ListingSource } from "@/lib/db/sources";
 
-export type { ListingSource, PriceRange };
+export type { ListingContacts, ListingSource, PriceRange, PropertyType, ShortTerms };
 
-/** Which price the UI is searching/sorting by: `day` (daily) or `month` (monthly). */
-export type PriceMode = "day" | "month";
+/**
+ * Which price the UI is searching/sorting by: `day` (daily), `month` (monthly) or `short`
+ * (per-month price of a 1/3/6-month short contract).
+ */
+export type PriceMode = "day" | "month" | "short";
+
+/** Another active member of the listing's duplicate group (the same rental on another site). */
+export type ListingAlternate = {
+  id: string;
+  source: ListingSource;
+  slug: string;
+  contacts: ListingContacts;
+};
 
 /** One listing as sent to the client. Keep it lean: it is shipped for every listing. */
 export type ListingSummary = {
@@ -18,8 +29,14 @@ export type ListingSummary = {
   /** Null lat/lng means the source has no location for this listing. */
   lat: number | null;
   lng: number | null;
+  /** `APARTMENT` | `HOTEL` | `CONDO` | `HOME` | `BUSINESS`; null (not scraped since) = apartment. */
+  propertyType: PropertyType | null;
   daily: PriceRange;
   monthly: PriceRange;
+  /** Per-month short-contract range (`type` `NONE` when the listing offers none). */
+  short: PriceRange;
+  /** The short contracts on offer (1/3/6 months), each a per-month range. */
+  shortTerms: ShortTerms;
   /** CDN path of `source`'s CDN (see `thumbUrl` / `fullUrl` in `@/lib/images`). */
   cover: string | null;
   /** CDN paths, ordered by renthub's position. */
@@ -29,6 +46,12 @@ export type ListingSummary = {
   refreshedAt: string | null;
   /** True when the listing is soft-deleted (no longer in any search). */
   deleted: boolean;
+  /** Duplicate group: null when standalone, else the canonical member's id. */
+  groupId: string | null;
+  /** The other active members of the group (empty when standalone). */
+  alternates: ListingAlternate[];
+  /** Owner contacts (`{}` when none). */
+  contacts: ListingContacts;
 };
 
 /** Card data served by `/api/listings?ids=` (same shape as `ListingSummary`). */
@@ -60,7 +83,7 @@ export type Pin = {
   deleted?: boolean;
 };
 
-/** `GET /api/pins?bbox=…&mode=&max=&call=&sort=` */
+/** `GET /api/pins?bbox=…&mode=&max=&call=&sort=[&types=][&sources=]` (one pin per group) */
 export type PinsResponse = {
   /** ISO `finished_at` of the latest successful, non-partial scrape run. */
   lastScrapeAt: string | null;
@@ -83,6 +106,8 @@ export type NoLocationResponse = { listings: ListingCard[]; nextCursor: string |
 
 /**
  * `GET /api/favorites`, and the reply to `PUT /api/favorites` (`{ id }`) and
- * `DELETE /api/favorites?id=`: every favorite id, oldest first.
+ * `DELETE /api/favorites?id=`: every favorite id, oldest first. `members[id]` lists the other
+ * listings of a favorite's duplicate group (only for grouped favorites): a heart on any member
+ * counts for the whole group.
  */
-export type FavoritesResponse = { ids: string[] };
+export type FavoritesResponse = { ids: string[]; members: Record<string, string[]> };

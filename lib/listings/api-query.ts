@@ -13,6 +13,7 @@ import {
   noLocationSql,
   priceMinSql,
   priceTypeSql,
+  representativeSql,
   searchFilterSql,
   searchOrderSql,
 } from "./api-sql";
@@ -28,6 +29,14 @@ import type { ListingCard, PinTuple } from "./types";
 
 const { listings } = schema;
 
+/**
+ * Active listings matching the search, one per duplicate group (the group's representative,
+ * chosen among its matching members). Location and bbox filters go on top, so a group is drawn
+ * where its representative is.
+ */
+const matchingSql = (search: Search) =>
+  [activeSql, searchFilterSql(search), representativeSql(search)] as const;
+
 /** 6 decimals ≈ 0.1 m: plenty for a pin, and shorter JSON. */
 const round6 = (value: number) => Math.round(value * 1e6) / 1e6;
 
@@ -39,7 +48,7 @@ export async function getLastScrapeAt(): Promise<string | null> {
   return queryLastScrapeAt(getDb());
 }
 
-/** Filtered active listings with coordinates inside `bbox`, sorted by `search.sort`. */
+/** Filtered active listings (one per group) with coordinates inside `bbox`, in `search.sort` order. */
 export async function getPins(bbox: Bounds, search: Search): Promise<PinTuple[]> {
   "use cache";
   cacheTag(LISTINGS_TAG);
@@ -53,7 +62,7 @@ export async function getPins(bbox: Bounds, search: Search): Promise<PinTuple[]>
       type: priceTypeSql(search.mode),
     })
     .from(listings)
-    .where(and(activeSql, hasLocationSql, searchFilterSql(search), bboxSql(bbox)))
+    .where(and(...matchingSql(search), hasLocationSql, bboxSql(bbox)))
     .orderBy(...searchOrderSql(search.sort, search.mode));
   return rows.map((row) => [
     row.id,
@@ -77,7 +86,7 @@ export async function getSearchTotals(
       noLocationTotal: sql<number>`count(*) filter (where ${noLocationSql})::int`,
     })
     .from(listings)
-    .where(and(activeSql, searchFilterSql(search)));
+    .where(and(...matchingSql(search)));
   return { total: Number(row?.total ?? 0), noLocationTotal: Number(row?.noLocationTotal ?? 0) };
 }
 
@@ -115,7 +124,7 @@ export async function getNoLocationPage(
   const rows = await getDb()
     .select(summaryColumns)
     .from(listings)
-    .where(and(activeSql, noLocationSql, searchFilterSql(search)))
+    .where(and(...matchingSql(search), noLocationSql))
     .orderBy(...searchOrderSql(search.sort, search.mode))
     .limit(limit + 1)
     .offset(offset);

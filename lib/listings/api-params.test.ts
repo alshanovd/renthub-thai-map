@@ -24,19 +24,42 @@ describe("searchFromParams / searchToParams", () => {
   it("round-trips searches, including no limit", () => {
     const searches: Search[] = [
       DEFAULT_SEARCH,
-      { mode: "day", max: INF, call: true, sort: "price-desc" },
-      { mode: "month", max: 15_000, call: false, sort: "updated" },
-      { mode: "month", max: INF, call: true, sort: "price-asc" },
+      { ...DEFAULT_SEARCH, mode: "day", max: INF, call: true, sort: "price-desc" },
+      { ...DEFAULT_SEARCH, mode: "month", max: 15_000, call: false, sort: "updated" },
+      { ...DEFAULT_SEARCH, mode: "month", max: INF, call: true, sort: "price-asc" },
+      { ...DEFAULT_SEARCH, mode: "short", max: 4500, call: false, sort: "price-asc" },
+      { ...DEFAULT_SEARCH, mode: "short", max: INF, call: true, sort: "updated" },
+      { ...DEFAULT_SEARCH, types: ["condo", "house"] },
+      { ...DEFAULT_SEARCH, types: ["apartment"], sources: ["renthub"] },
+      { ...DEFAULT_SEARCH, sources: ["propertyhub"] },
     ];
     for (const search of searches) expect(roundTrip(search)).toEqual(search);
   });
 
-  it("always writes all four params in a fixed order", () => {
+  it("always writes the four price params in a fixed order, then types/sources when filtering", () => {
     expect(searchToParams(DEFAULT_SEARCH).toString()).toBe(
       "mode=day&max=800&call=0&sort=price-asc",
     );
     expect(searchToParams({ ...DEFAULT_SEARCH, mode: "month", max: INF }).toString()).toBe(
-      "mode=month&max=60000&call=0&sort=price-asc",
+      "mode=month&max=150000&call=0&sort=price-asc",
+    );
+    expect(
+      searchToParams({
+        ...DEFAULT_SEARCH,
+        mode: "short",
+        types: ["house", "condo"],
+        sources: ["propertyhub"],
+      }).toString(),
+    ).toBe("mode=short&max=2000&call=0&sort=price-asc&types=condo%2Chouse&sources=propertyhub");
+  });
+
+  it("parses types and sources (comma-separated, canonical, empty = all)", () => {
+    expect(searchFromParams(params("types=house,condo")).types).toEqual(["condo", "house"]);
+    expect(searchFromParams(params("types=condo%2Chouse")).types).toEqual(["condo", "house"]);
+    expect(searchFromParams(params("types=")).types).toEqual(DEFAULT_SEARCH.types);
+    expect(searchFromParams(params("sources=propertyhub")).sources).toEqual(["propertyhub"]);
+    expect(searchFromParams(params("sources=renthub,propertyhub")).sources).toEqual(
+      DEFAULT_SEARCH.sources,
     );
   });
 
@@ -50,7 +73,9 @@ describe("searchFromParams / searchToParams", () => {
     expect(searchFromParams(params("max=3000")).max).toBe(INF);
     expect(searchFromParams(params("max=99999")).max).toBe(INF);
     expect(searchFromParams(params("mode=month&max=900")).max).toBe(2000);
-    expect(searchFromParams(params("mode=month&max=60000")).max).toBe(INF);
+    expect(searchFromParams(params("mode=month&max=60000")).max).toBe(60_000);
+    expect(searchFromParams(params("mode=month&max=150000")).max).toBe(INF);
+    expect(searchFromParams(params("mode=short&max=1000")).max).toBe(2000);
   });
 
   it("accepts call as 1/0/true/false", () => {
@@ -61,7 +86,18 @@ describe("searchFromParams / searchToParams", () => {
   });
 
   it("rejects unknown values", () => {
-    for (const query of ["mode=year", "max=abc", "max=-5", "max=1.5", "call=yes", "sort=name"]) {
+    for (const query of [
+      "mode=year",
+      "max=abc",
+      "max=-5",
+      "max=1.5",
+      "call=yes",
+      "sort=name",
+      "types=castle",
+      "types=condo,castle",
+      "types=HOME",
+      "sources=airbnb",
+    ]) {
       expect(() => searchFromParams(params(query)), query).toThrow(ParamError);
     }
   });

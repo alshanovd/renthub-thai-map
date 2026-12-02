@@ -11,7 +11,8 @@ import * as schema from "./schema";
 
 vi.mock("server-only", () => ({}));
 
-const { addFavorite, listFavoriteIds, removeFavorite } = await import("./favorites");
+const { addFavorite, listFavoriteGroupMembers, listFavoriteIds, removeFavorite } =
+  await import("./favorites");
 
 const client = new PGlite();
 const db = drizzle(client, { schema }) as unknown as Db;
@@ -29,6 +30,16 @@ afterAll(async () => {
   await client.close();
 });
 
+const row = (id: string, groupId: string | null) => ({
+  id,
+  slug: `slug-${id}`,
+  name: id,
+  dailyType: "AMOUNT",
+  monthlyType: "CALL",
+  detailFetchedAt: new Date("2026-12-01T00:00:00Z"),
+  groupId,
+});
+
 describe("favorites", () => {
   it("adds idempotently, lists oldest first and removes", async () => {
     await addFavorite("12", db);
@@ -40,5 +51,22 @@ describe("favorites", () => {
     await removeFavorite("12", db);
     await removeFavorite("missing", db);
     expect(await listFavoriteIds(db)).toEqual(["ph-34"]);
+  });
+
+  it("lists the other members of each grouped favorite's duplicate group", async () => {
+    await db
+      .insert(schema.listings)
+      .values([
+        row("100", "100"),
+        row("ph-100", "100"),
+        row("ph-101", "100"),
+        row("200", null),
+        row("300", "300"),
+        row("ph-300", "300"),
+      ]);
+    await addFavorite("ph-100", db);
+    await addFavorite("200", db);
+    // ph-34 (from the test above) has no listing row: it's simply not grouped.
+    expect(await listFavoriteGroupMembers(db)).toEqual({ "ph-100": ["100", "ph-101"] });
   });
 });

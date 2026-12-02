@@ -1,13 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { DEFAULT_SEARCH } from "@/lib/listings/filter";
 import type { ListingCard } from "@/lib/listings/types";
 
-import { createCardLoader, fetchPins } from "./api-client";
+import { createCardLoader, fetchPins, pinsUrl } from "./api-client";
 
 function card(id: string): ListingCard {
   return {
     id,
     source: "renthub",
+    propertyType: "APARTMENT",
     slug: `slug-${id}`,
     name: `Listing ${id}`,
     district: null,
@@ -16,11 +18,16 @@ function card(id: string): ListingCard {
     lng: 98.98,
     daily: { type: "AMOUNT", min: 500, max: 500 },
     monthly: { type: "NO_MONTHLY_RENTAL", min: null, max: null },
+    short: { type: "NONE", min: null, max: null },
+    shortTerms: {},
     cover: null,
     pictures: [],
     roomCount: 1,
     refreshedAt: null,
     deleted: false,
+    groupId: null,
+    alternates: [],
+    contacts: {},
   };
 }
 
@@ -175,7 +182,7 @@ describe("fetchPins", () => {
     try {
       const data = await fetchPins({
         bbox: { south: 18.7, west: 98.9, north: 18.8, east: 99 },
-        search: { mode: "day", max: 800, call: false, sort: "price-asc" },
+        search: DEFAULT_SEARCH,
       });
       expect(fetchMock.mock.calls[0][0]).toBe(
         "/api/pins?mode=day&max=800&call=0&sort=price-asc&bbox=18.70000%2C98.90000%2C18.80000%2C99.00000",
@@ -188,5 +195,15 @@ describe("fetchPins", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it("puts short mode, types and sources into the URL (part of the query key)", () => {
+    const url = pinsUrl(
+      { south: 18.7, west: 98.9, north: 18.8, east: 99 },
+      { ...DEFAULT_SEARCH, mode: "short", max: 9000, types: ["house"], sources: ["propertyhub"] },
+    );
+    expect(url).toBe(
+      "/api/pins?mode=short&max=9000&call=0&sort=price-asc&types=house&sources=propertyhub&bbox=18.70000%2C98.90000%2C18.80000%2C99.00000",
+    );
   });
 });

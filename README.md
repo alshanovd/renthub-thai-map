@@ -1,8 +1,11 @@
 # renthub-thai-map
 
 [renthub.in.th](https://www.renthub.in.th) has no map view: a listing's location is only visible
-on its own page. This project scrapes Chiang Mai daily-rent listings into Postgres and shows them
-on a Google Map with a list synced to the visible area, photos, favorites and price filters.
+on its own page. This project scrapes Chiang Mai rentals (daily, monthly and short-contract;
+apartments, hotels, condos, houses and business spaces) from renthub.in.th and its sister site
+propertyhub.in.th into Postgres and shows them on a Google Map with a list synced to the visible
+area, photos, owner contacts, shared favorites, and price, type and source filters. A rental listed
+on both sites is shown once, with a link to each.
 
 - **Scraper** (`scripts/scrape/`): runs locally, reads renthub's public JSON data routes and
   upserts listings into Neon Postgres.
@@ -53,13 +56,18 @@ the last successful full scrape.
 The browser holds only what the current view needs. `/` is a static shell with no listing data;
 everything arrives from the app's own JSON API.
 
-**Endpoints** (search params: `mode=day|month`, `max`, `call=0|1`, `sort=price-asc|price-desc|updated`):
+**Endpoints** (search params: `mode=day|month|short`, `max`, `call=0|1`,
+`sort=price-asc|price-desc|updated`, `types=apartment,hotel,condo,house,business` and
+`sources=renthub,propertyhub`, both comma-separated and omitted for "all"; unknown values → 400).
+Listings of a duplicate group (`group_id`) come back as one entry: the canonical member when it
+matches the search, else the first matching member; cards list the others in `alternates`.
 
 | Endpoint                                         | Returns                                                                                                                                                                   |
 | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /api/pins?…&bbox=south,west,north,east`     | Compact pins (`[id, lat, lng, price, kind]` tuples) for active listings with a location inside the box, in sort order, plus `total`, `noLocationTotal` and `lastScrapeAt` |
-| `GET /api/listings?ids=a,b,…` (max 100)          | Card data for those ids (unknown ids omitted, soft-deleted ones flagged `deleted`)                                                                                        |
+| `GET /api/listings?ids=a,b,…` (max 100)          | Card data for those ids (unknown ids omitted, soft-deleted ones flagged `deleted`): prices of all three modes, short-contract terms, type, source, contacts, `alternates` |
 | `GET /api/listings/no-location?…&cursor=&limit=` | One page of filtered listings without coordinates, and `nextCursor`                                                                                                       |
+| `GET /api/favorites`, `PUT {id}`, `DELETE ?id=`  | The shared favorites list `{ ids, members }` (`members`: other listings of a favorite's duplicate group); never cached                                                    |
 | `POST /api/revalidate` (secret)                  | Invalidates the server cache after a scrape                                                                                                                               |
 
 **Caching and revalidation.** The queries are `"use cache"` functions tagged `listings`

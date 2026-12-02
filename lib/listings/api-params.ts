@@ -7,8 +7,16 @@ import { z } from "zod";
 
 import type { Bounds } from "@/lib/store";
 
+import {
+  allSources,
+  allTypes,
+  LISTING_SOURCES,
+  normalizeSources,
+  normalizeTypes,
+  TYPE_KEYS,
+} from "./facets";
 import { DEFAULT_SEARCH, type Search } from "./filter";
-import { clampMax, PRICE_RANGE, SORT_ORDERS } from "./search-range";
+import { clampMax, PRICE_MODES, PRICE_RANGE, SORT_ORDERS } from "./search-range";
 
 /** Invalid API input; route handlers turn it into `400 { error }`. */
 export class ParamError extends Error {
@@ -26,8 +34,20 @@ export const NO_LOCATION_LIMIT = { min: 1, max: 50, default: 20 } as const;
 
 const round5 = (value: number) => Math.round(value * 1e5) / 1e5;
 
+/** `a,b` → a list of `values` (empty parts are ignored; an empty list means all). */
+const listOf = <T extends string>(values: readonly [T, ...T[]]) =>
+  z
+    .string()
+    .transform((value) =>
+      value
+        .split(",")
+        .map((part) => part.trim())
+        .filter(Boolean),
+    )
+    .pipe(z.array(z.enum(values)));
+
 const searchSchema = z.object({
-  mode: z.enum(["day", "month"]).optional(),
+  mode: z.enum(PRICE_MODES).optional(),
   max: z
     .string()
     .regex(/^\d{1,9}$/, "max must be a non-negative integer")
@@ -35,14 +55,17 @@ const searchSchema = z.object({
     .optional(),
   call: z.enum(["1", "0", "true", "false"]).optional(),
   sort: z.enum(SORT_ORDERS).optional(),
+  types: listOf(TYPE_KEYS).optional(),
+  sources: listOf(LISTING_SOURCES).optional(),
 });
 
 const optionalParam = (params: URLSearchParams, name: string) => params.get(name) ?? undefined;
 
 /**
- * `mode`, `max`, `call`, `sort` → `Search`. Defaults: `day`, no limit, no call-for-price,
- * `price-asc`. `max` is clamped like the page URL (`clampMax`): at or above the top of the
- * mode's range it means no limit. Unknown values throw `ParamError`.
+ * `mode`, `max`, `call`, `sort`, `types`, `sources` → `Search`. Defaults: `day`, no limit, no
+ * call-for-price, `price-asc`, every type, both sources. `max` is clamped like the page URL
+ * (`clampMax`): at or above the top of the mode's range it means no limit. `types` / `sources`
+ * are comma-separated (`types=condo,house`); empty means all. Unknown values throw `ParamError`.
  */
 export function searchFromParams(params: URLSearchParams): Search {
   const parsed = searchSchema.safeParse({
@@ -50,10 +73,13 @@ export function searchFromParams(params: URLSearchParams): Search {
     max: optionalParam(params, "max"),
     call: optionalParam(params, "call"),
     sort: optionalParam(params, "sort"),
+    types: optionalParam(params, "types"),
+    sources: optionalParam(params, "sources"),
   });
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
-    throw new ParamError(`invalid ${issue.path.join(".") || "search"}: ${issue.message}`);
+    const name = issue.path.length > 0 ? String(issue.path[0]) : "search";
+    throw new ParamError(`invalid ${name}: ${issue.message}`);
   }
   const { mode = DEFAULT_SEARCH.mode, max, call, sort = DEFAULT_SEARCH.sort } = parsed.data;
   return {
@@ -61,21 +87,29 @@ export function searchFromParams(params: URLSearchParams): Search {
     max: max === undefined ? Number.POSITIVE_INFINITY : clampMax(max, mode),
     call: call === undefined ? DEFAULT_SEARCH.call : call === "1" || call === "true",
     sort,
+    types: normalizeTypes(parsed.data.types ?? []),
+    sources: normalizeSources(parsed.data.sources ?? []),
   };
 }
 
 /**
- * `Search` → `mode`, `max`, `call`, `sort`, always all four and in this order, so equal
- * searches give equal URLs (cache keys). No limit is written as the top of the range.
+ * `Search` → `mode`, `max`, `call`, `sort`, then `types` / `sources` only when they filter, in
+ * this order and canonical form, so equal searches give equal URLs (cache keys). No limit is
+ * written as the top of the range.
  */
 export function searchToParams(search: Search): URLSearchParams {
   const max = clampMax(search.max, search.mode);
-  return new URLSearchParams({
+  const params = new URLSearchParams({
     mode: search.mode,
     max: String(max === Number.POSITIVE_INFINITY ? PRICE_RANGE[search.mode].max : max),
     call: search.call ? "1" : "0",
     sort: search.sort,
   });
+  const types = normalizeTypes(search.types);
+  if (!allTypes(types)) params.set("types", types.join(","));
+  const sources = normalizeSources(search.sources);
+  if (!allSources(sources)) params.set("sources", sources.join(","));
+  return params;
 }
 
 /** `south,west,north,east` with 5 decimals. */

@@ -1,21 +1,28 @@
 import { connection, type NextRequest } from "next/server";
 
-import { addFavorite, listFavoriteIds, removeFavorite } from "@/lib/db/favorites";
+import {
+  addFavorite,
+  listFavoriteGroupMembers,
+  listFavoriteIds,
+  removeFavorite,
+} from "@/lib/db/favorites";
 import { apiError, apiJsonNoStore } from "@/lib/listings/api-http";
 import { listingIdFrom, ParamError } from "@/lib/listings/api-params";
 import type { FavoritesResponse } from "@/lib/listings/types";
 
 /**
  * The shared favorites list. Never cached: `GET` waits for a request (`connection()`), and
- * `PUT`/`DELETE` are always dynamic. Every method replies with the full list.
+ * `PUT`/`DELETE` are always dynamic. Every method replies with the full list and, for grouped
+ * favorites, the other members of their duplicate group.
  */
 
 async function favoritesResponse(): Promise<Response> {
-  const body: FavoritesResponse = { ids: await listFavoriteIds() };
+  const [ids, members] = await Promise.all([listFavoriteIds(), listFavoriteGroupMembers()]);
+  const body: FavoritesResponse = { ids, members };
   return apiJsonNoStore(body);
 }
 
-/** `GET` → `{ ids }`, oldest first. */
+/** `GET` → `{ ids, members }`, ids oldest first. */
 export async function GET(): Promise<Response> {
   try {
     await connection();
