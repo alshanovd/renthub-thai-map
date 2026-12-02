@@ -127,7 +127,12 @@ export interface FetchOptions {
   sleep?: Sleep;
   random?: () => number;
   headers?: Record<string, string>;
+  /** Per-attempt timeout covering headers and body; a timeout counts as a retryable network error. */
+  timeoutMs?: number;
 }
+
+/** Default per-attempt timeout: a hung request must never eat the cron's whole budget. */
+export const DEFAULT_TIMEOUT_MS = 30_000;
 
 export interface FetchResult<T> {
   status: number;
@@ -162,6 +167,7 @@ async function request(
     sleep = defaultSleep,
     random = Math.random,
     headers = {},
+    timeoutMs = DEFAULT_TIMEOUT_MS,
   } = options;
 
   for (let attempt = 1; ; attempt++) {
@@ -178,6 +184,7 @@ async function request(
             Accept: accept,
             ...headers,
           },
+          signal: AbortSignal.timeout(timeoutMs),
         });
         return { res: response, text: await response.text() };
       });

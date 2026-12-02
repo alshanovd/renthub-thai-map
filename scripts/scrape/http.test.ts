@@ -17,6 +17,12 @@ afterEach(() => {
   noSleep.mockClear();
 });
 
+/** A fetch that never answers until its abort signal fires. */
+const hang = (_url: string, init?: RequestInit) =>
+  new Promise<Response>((_resolve, reject) => {
+    init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+  });
+
 const response = (status: number, body = "", headers: Record<string, string> = {}) =>
   new Response(body, { status, headers });
 
@@ -55,6 +61,23 @@ describe("fetchJson retries", () => {
     expect((error as HttpError).url).toBe("https://x.test/a.json");
     expect((error as HttpError).bodySnippet).toHaveLength(300);
     expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it("times out a hung request and retries it as a network error", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockImplementationOnce(hang)
+      .mockResolvedValueOnce(response(200, '{"ok":true}'));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const res = await fetchJson("https://x.test/a.json", {
+      limiter: fastLimiter(),
+      sleep: noSleep,
+      timeoutMs: 10,
+    });
+
+    expect(res.body).toEqual({ ok: true });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it("does not retry on 404", async () => {
