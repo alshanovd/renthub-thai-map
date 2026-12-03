@@ -1,12 +1,18 @@
 "use client";
 
 import { AdvancedMarker } from "@vis.gl/react-google-maps";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight, Heart } from "lucide-react";
 import { type MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { ContactsBlock, ListingBadges, PriceLines } from "@/components/list/listing-details";
+import {
+  ContactsBlock,
+  groupMemberIds,
+  ListingBadges,
+  PriceLines,
+} from "@/components/list/listing-details";
 import { LazyImage } from "@/components/ui-ext/lazy-image";
 import { Spinner } from "@/components/ui-ext/spinner";
+import { useFavorites } from "@/lib/favorites";
 import { thumbUrl, thumbUrlFor } from "@/lib/images";
 import { formatPinPrice } from "@/lib/listings/format";
 import type { ListingCard, Pin, PriceMode } from "@/lib/listings/types";
@@ -39,6 +45,7 @@ export function PinPreview({ pinsById, mode }: PinPreviewProps) {
   const navPress = useRef(false);
   const select = useMapUi((s) => s.select);
   const selectedId = useMapUi((s) => s.selectedId);
+  const { isFavorite, toggle } = useFavorites();
 
   const scheduleHide = useCallback(() => {
     clearTimeout(hideTimer.current);
@@ -102,7 +109,14 @@ export function PinPreview({ pinsById, mode }: PinPreviewProps) {
       <div className="w-[200px] overflow-hidden rounded-lg bg-white text-neutral-900 shadow-xl ring-1 ring-black/10">
         {listing ? (
           <>
-            <PreviewPhotos key={listing.id} listing={listing} onNavPress={setNavPress} />
+            <div className="relative">
+              <PreviewPhotos key={listing.id} listing={listing} onNavPress={setNavPress} />
+              <FavoriteButton
+                favorite={isFavorite(listing.id)}
+                onNavPress={setNavPress}
+                onToggle={() => toggle(listing.id, groupMemberIds(listing))}
+              />
+            </div>
             <div
               className="flex flex-col gap-0.5 p-2 text-xs"
               // A press on a contact link opens it; it must not also select the listing.
@@ -128,6 +142,31 @@ export function PinPreview({ pinsById, mode }: PinPreviewProps) {
         )}
       </div>
     </AdvancedMarker>
+  );
+}
+
+type FavoriteButtonProps = {
+  favorite: boolean;
+  onNavPress: (pressed: boolean) => void;
+  onToggle: () => void;
+};
+
+/** Heart over the preview photo. Like the arrows, a press on it must not select the listing. */
+function FavoriteButton({ favorite, onNavPress, onToggle }: FavoriteButtonProps) {
+  return (
+    <button
+      type="button"
+      aria-label={favorite ? "Remove from favorites" : "Add to favorites"}
+      aria-pressed={favorite}
+      className="absolute top-1.5 right-1.5 z-20 flex size-7 items-center justify-center rounded-full bg-white/90 shadow ring-1 ring-black/10 transition-transform hover:scale-110"
+      onPointerDown={() => onNavPress(true)}
+      onClick={onStep(onToggle)}
+    >
+      <Heart
+        className={cn("size-4", favorite ? "fill-rose-600 text-rose-600" : "text-neutral-700")}
+        aria-hidden
+      />
+    </button>
   );
 }
 

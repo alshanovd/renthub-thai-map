@@ -1,7 +1,7 @@
 "use client";
 
 import { cn } from "cn";
-import { ChevronDown, SlidersHorizontal } from "lucide-react";
+import { ChevronDown, Heart, SlidersHorizontal } from "lucide-react";
 import { type ReactNode, useId, useRef, useState } from "react";
 
 import { Logo } from "@/components/logo";
@@ -49,6 +49,7 @@ import {
 } from "@/lib/listings/facets";
 import { DEFAULT_SEARCH, type Search, type SortOrder } from "@/lib/listings/filter";
 import type { PriceMode } from "@/lib/listings/types";
+import { useMapUi } from "@/lib/store";
 import { isDefaultSearch, PRICE_MODES, PRICE_RANGE, SORT_ORDERS } from "@/lib/search-params";
 import { useApplySearch } from "@/lib/use-apply-search";
 
@@ -79,6 +80,8 @@ const MODE_PRICES: Record<PriceMode, string> = {
 
 /** Source toggle value for "both sources". */
 const BOTH = "both";
+/** Source toggle value for the Favorites view (the list panel's Favorites tab). */
+const FAVORITES = "favorites";
 
 const intFormat = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 
@@ -411,9 +414,14 @@ function TypeChip({
   );
 }
 
-/** Both | renthub | propertyhub. */
+/**
+ * Both | renthub | propertyhub | Favorites. "Favorites" is the list panel's Favorites tab (only
+ * the favorites, on the map and in the list); picking a source leaves it for "On map".
+ */
 function SourceToggle({ applied, apply, className }: ControlProps) {
-  const value = allSources(applied.sources) ? BOTH : applied.sources[0];
+  const favoritesTab = useMapUi((s) => s.activeTab === "favorites");
+  const setTab = useMapUi((s) => s.setTab);
+  const value = favoritesTab ? FAVORITES : allSources(applied.sources) ? BOTH : applied.sources[0];
   return (
     <ToggleGroup
       type="single"
@@ -422,8 +430,14 @@ function SourceToggle({ applied, apply, className }: ControlProps) {
       spacing={0}
       value={value}
       onValueChange={(next) => {
+        if (next === FAVORITES) {
+          setTab("favorites");
+          return;
+        }
         if (next === BOTH) apply({ ...applied, sources: LISTING_SOURCES });
         else if (isSource(next)) apply({ ...applied, sources: [next] });
+        else return;
+        if (favoritesTab) setTab("map");
       }}
       aria-label="Source"
       className={cn("shrink-0", className)}
@@ -436,6 +450,10 @@ function SourceToggle({ applied, apply, className }: ControlProps) {
           {SOURCE_LABELS[source]}
         </ToggleGroupItem>
       ))}
+      <ToggleGroupItem value={FAVORITES} className="px-2.5" aria-label="Favorites">
+        <Heart className={cn(favoritesTab && "fill-rose-600 text-rose-600")} aria-hidden />
+        <span className="max-2xl:hidden">Favorites</span>
+      </ToggleGroupItem>
     </ToggleGroup>
   );
 }
